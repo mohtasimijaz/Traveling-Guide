@@ -1,0 +1,23 @@
+{
+  "name": "karachi-guide-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "import:karachi": "tsx scripts/import-karachi.ts",
+    "import:dry": "tsx scripts/import-karachi.ts --dry-run",
+    "test": "vitest run",
+    "test:stress": "vitest run tests/stress",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.118.0",
+    "dotenv": "^18.0.9"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.12",
+    "@types/node": "^26.6.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  }
+}

@@ -1,0 +1,170 @@
+// Stress tests for the work the phone does on every screen. Limits are set for a mid-range
+// Android phone being roughly 3–5× slower than this machine.
+import { applyFilters, dedupePlaces, sortPlaces } from '@/lib/filters';
+import { buildMapHtml, toPins } from '@/lib/mapHtml';
+import { hoursStatus } from '@/lib/openingHours';
+import { parseOverpass } from '@/lib/osm';
+import { Tracker } from '@/lib/tracking';
+import type { Place } from '@/lib/types';
+import { PlacesService } from '@/services/placesService';
+
+const SADDAR = { lat: 24.8607, lng: 67.0292 };
+const N = 20000;
+
+function rng(seed: number) {
+  return () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+}
+
+const HOURS = ['Mo-Su 12:00-24:00', 'Mo-Fr 09:00-17:00; Sa 10:00-14:00; Su off', '24/7', 'Mo-Su 18:00-02:00', undefined, 'garbage'];
+const NAMES = ['Biryani House', 'Chai Dhaba', 'Karahi Point', 'Burger Spot', 'Grand Hotel', 'Medical Store', 'Sea View Park', 'Nihari Corner'];
+
+function makeOverpass(n: number) {
+  const rand = rng(1);
+  const tagsets = [
+    { amenity: 'restaurant', cuisine: 'pakistani' },
+    { amenity: 'cafe' },
+    { amenity: 'fast_food', brand: 'KFC' },
+    { tourism: 'hotel', stars: '3' },
+    { amenity: 'pharmacy' },
+    { leisure: 'park' },
+  ];
+  return {
+    elements: Array.from({ length: n }, (_, i) => ({
+      type: i % 3 ? 'node' : 'way',
+      id: i + 1,
+      lat: 24.75 + rand() * 0.4,
+      lon: 66.95 + rand() * 0.45,
+      tags: { ...tagsets[i % tagsets.length], name: `${NAMES[i % NAMES.length]} ${i}`, opening_hours: HOURS[i % HOURS.length] as string },
+    })),
+  };
+}
+
+/** Best of three runs, so a busy test machine doesn't produce false failures. */
+const time = (fn: () => void) => {
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const t0 = performance.now();
+    fn();
+    best = Math.min(best, performance.now() - t0);
+  }
+  return best;
+};
+
+let places: Place[];
+
+beforeAll(() => {
+  places = parseOverpass(makeOverpass(N));
+});
+
+describe('stress: data on the phone', () => {
+  it(`parses ${N} OpenStreetMap elements quickly`, () => {
+    const ms = time(() => parseOverpass(makeOverpass(N)));
+    expect(places.length).toBe(N);
+    expect(ms).toBeLessThan(3000);
+  });
+
+  it('filters and sorts 20,000 places in well under a frame budget per action', () => {
+    const scenarios = [
+      { radiusM: 3000 },
+      { category: 'eat' as const, maxBand: 1 as const, radiusM: 5000 },
+      { openNow: true, radiusM: 10000 },
+      { query: 'biryani', radiusM: 25000 },
+      { query: 'chai dhaba 12' },
+      { area: 'Clifton' },
+    ];
+    for (const f of scenarios) {
+      const ms = time(() => sortPlaces(applyFilters(places, f, SADDAR, new Date(2026, 9, 26, 20)), f.query ? 'relevance' : 'distance'));
+      expect(ms).toBeLessThan(400);
+    }
+  });
+
+  it('dedupes 40,000 places (with duplicates) quickly and correctly', () => {
+    const doubled = [...places, ...places.map((p) => ({ ...p, id: `${p.id}-copy`, lat: p.lat + 0.00005 }))];
+    let out: Place[] = [];
+    const ms = time(() => (out = dedupePlaces(doubled)));
+    expect(out.length).toBe(N);
+    expect(ms).toBeLessThan(1500);
+  });
+
+  it('evaluates opening hours 100,000 times quickly', () => {
+    const now = new Date(2026, 9, 26, 23, 30);
+    const ms = time(() => {
+      for (let i = 0; i < 100000; i++) hoursStatus(HOURS[i % HOURS.length], now);
+    });
+    expect(ms).toBeLessThan(2500);
+  });
+
+  it('builds the map page with the maximum number of pins quickly and at a sane size', () => {
+    let html = '';
+    const ms = time(() => (html = buildMapHtml({ center: SADDAR, pins: toPins(places) })));
+    expect(ms).toBeLessThan(200);
+    expect(html.length).toBeLessThan(80000);
+  });
+});
+
+describe('stress: tracking', () => {
+  it('a 10,000-event burst in one instant stays within the memory cap', async () => {
+    const t = new Tracker({ sink: async () => {}, batchSize: 25, maxQueue: 500 });
+    t.setContext({ deviceId: 'dev', enabled: true });
+    const ms = time(() => {
+      for (let i = 0; i < 10000; i++) t.track('view_place', { placeId: `p${i}`, lat: 24.86, lng: 67.03 });
+    });
+    // The upload can't run until the burst yields, so the queue is capped instead of growing.
+    expect(t.size).toBeLessThanOrEqual(500);
+    expect(ms).toBeLessThan(2000);
+    await t.flush();
+    expect(t.size).toBe(0);
+  });
+
+  it('10,000 events at human pace all arrive, in batches', async () => {
+    let uploaded = 0;
+    let calls = 0;
+    const t = new Tracker({ sink: async (b) => { calls++; uploaded += b.length; }, batchSize: 25, maxQueue: 500 });
+    t.setContext({ deviceId: 'dev', enabled: true });
+    for (let i = 0; i < 10000; i++) {
+      t.track('view_place', { placeId: `p${i}` });
+      // Real taps are separated by at least a few milliseconds, which lets uploads run.
+      if (i % 20 === 19) await new Promise<void>((r) => setImmediate(r));
+    }
+    await t.flush();
+    expect(t.size).toBe(0);
+    expect(uploaded).toBe(10000);
+    expect(calls).toBeGreaterThanOrEqual(400);
+  }, 20000);
+
+  it('survives a flaky network: every event arrives exactly once', async () => {
+    let now = 0;
+    const seen = new Map<string, number>();
+    const rand = rng(9);
+    const t = new Tracker({
+      sink: async (b) => {
+        if (rand() < 0.4) throw new Error('flaky');
+        for (const e of b) seen.set(e.placeId!, (seen.get(e.placeId!) ?? 0) + 1);
+      },
+      batchSize: 20,
+      maxQueue: 5000,
+      now: () => now,
+    });
+    t.setContext({ deviceId: 'dev', enabled: true });
+    for (let i = 0; i < 1000; i++) t.track('search', { placeId: `e${i}` });
+    for (let i = 0; i < 400 && t.size > 0; i++) {
+      now += 61000; // past any backoff window
+      await t.flush();
+    }
+    expect(t.size).toBe(0);
+    expect(seen.size).toBe(1000);
+    expect([...seen.values()].every((n) => n === 1)).toBe(true);
+  });
+});
+
+describe('stress: places service', () => {
+  it('handles 200 rapid map moves without flooding the network', async () => {
+    const fetchJson = jest.fn(async () => makeOverpass(300));
+    const svc = new PlacesService({ fetchJson: fetchJson as any, overpassEndpoints: ['o1'], photonUrl: 'p' });
+    const rand = rng(3);
+    // A user panning around a few blocks: positions repeat within the ~110 m cache grid.
+    const moves = Array.from({ length: 200 }, () => ({ lat: SADDAR.lat + Math.floor(rand() * 5) * 0.001, lng: SADDAR.lng + Math.floor(rand() * 4) * 0.001 }));
+    await Promise.all(moves.map((center) => svc.nearby({ center, radiusM: 3000 })));
+    expect(fetchJson.mock.calls.length).toBeLessThanOrEqual(20);
+  });
+});

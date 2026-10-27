@@ -1,0 +1,128 @@
+import { PlacesService } from '@/services/placesService';
+import type { KeyValueStorage } from '@/lib/tracking';
+
+const SADDAR = { lat: 24.8607, lng: 67.0292 };
+const overpassJson = (names: string[]) => ({
+  elements: names.map((name, i) => ({ type: 'node', id: i + 1, lat: SADDAR.lat + i * 0.001, lon: SADDAR.lng, tags: { amenity: 'restaurant', name } })),
+});
+
+function memoryStorage(): KeyValueStorage {
+  const data = new Map<string, string>();
+  return { getItem: async (k) => data.get(k) ?? null, setItem: async (k, v) => void data.set(k, v) };
+}
+
+function fakeSupabase(opts: { nearby?: any[]; nearbyError?: boolean; search?: any[]; byId?: any; throws?: boolean }) {
+  return {
+    rpc: jest.fn(async (name: string) => {
+      if (opts.throws) throw new Error('down');
+      if (name === 'nearby_places') return opts.nearbyError ? { data: null, error: { message: 'boom' } } : { data: opts.nearby ?? [], error: null };
+      if (name === 'search_places') return { data: opts.search ?? [], error: null };
+      return { data: null, error: { message: 'unknown rpc' } };
+    }),
+    from: jest.fn(() => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: opts.byId ?? null, error: null }) }) }) })),
+  } as any;
+}
+
+const dbRow = (id: string, name: string) => ({ id, name, category: 'eat', kind: 'restaurant', lat: SADDAR.lat, lng: SADDAR.lng, price_band: 1, price_status: 'confirmed' });
+
+describe('PlacesService.nearby', () => {
+  it('uses the database when connected', async () => {
+    const fetchJson = jest.fn();
+    const svc = new PlacesService({ fetchJson, getSupabase: () => fakeSupabase({ nearby: [dbRow('db1', 'From DB')] }), overpassEndpoints: ['o1'], photonUrl: 'p' });
+    const r = await svc.nearby({ center: SADDAR, radiusM: 3000 });
+    expect(r.places.map((p) => p.name)).toEqual(['From DB']);
+    expect(fetchJson).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['errors', { nearbyError: true }],
+    ['throws', { throws: true }],
+    ['is empty for the area', { nearby: [] }],
+  ])('falls back to live OpenStreetMap when the database %s', async (_label, opts) => {
+    const fetchJson = jest.fn(async () => overpassJson(['Live Place']));
+    const svc = new PlacesService({ fetchJson: fetchJson as any, getSupabase: () => fakeSupabase(opts), overpassEndpoints: ['o1'], photonUrl: 'p' });
+    const r = await svc.nearby({ center: SADDAR, radiusM: 3000 });
+    expect(r.places.map((p) => p.name)).toEqual(['Live Place']);
+  });
+
+  it('tries the next Overpass mirror when one fails', async () => {
+    const fetchJson = jest.fn().mockRejectedValueOnce(new Error('mirror 1 down')).mockResolvedValueOnce(overpassJson(['From Mirror 2']));
+    const svc = new PlacesService({ fetchJson, overpassEndpoints: ['o1', 'o2'], photonUrl: 'p' });
+    const r = await svc.nearby({ center: SADDAR, radiusM: 1000 });
+    expect(r.places[0].name).toBe('From Mirror 2');
+    expect(fetchJson.mock.calls.map((c) => c[0])).toEqual(['o1', 'o2']);
+  });
+
+  it('caches results and shares in-flight requests', async () => {
+    let resolve!: (v: unknown) => void;
+    const fetchJson = jest.fn(() => new Promise((r) => (resolve = r)));
+    const svc = new PlacesService({ fetchJson: fetchJson as any, overpassEndpoints: ['o1'], photonUrl: 'p' });
+    const a = svc.nearby({ center: SADDAR, radiusM: 1000 });
+    const b = svc.nearby({ center: { lat: SADDAR.lat + 0.0001, lng: SADDAR.lng }, radiusM: 1000 }); // same ~100 m cell
+    resolve(overpassJson(['One']));
+    await Promise.all([a, b]);
+    await svc.nearby({ center: SADDAR, radiusM: 1000 });
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves the offline cache when the network fails later', async () => {
+    let now = 0;
+    const storage = memoryStorage();
+    const fetchJson = jest.fn().mockResolvedValueOnce(overpassJson(['Cached Place']));
+    const svc = new PlacesService({ fetchJson, storage, overpassEndpoints: ['o1'], photonUrl: 'p', now: () => now });
+    await svc.nearby({ center: SADDAR, radiusM: 1000 });
+    await new Promise((r) => setTimeout(r, 0));
+    // A fresh app start (new service) with no network still shows the saved places.
+    fetchJson.mockRejectedValue(new Error('offline'));
+    const offline = new PlacesService({ fetchJson, storage, overpassEndpoints: ['o1'], photonUrl: 'p', now: () => (now += 3600000) });
+    const r = await offline.nearby({ center: SADDAR, radiusM: 1000 });
+    expect(r).toMatchObject({ fromCache: true });
+    expect(r.places[0].name).toBe('Cached Place');
+  });
+
+  it('reports failure when there is no network and no cache', async () => {
+    const svc = new PlacesService({ fetchJson: jest.fn().mockRejectedValue(new Error('offline')), overpassEndpoints: ['o1'], photonUrl: 'p' });
+    await expect(svc.nearby({ center: SADDAR, radiusM: 1000 })).rejects.toThrow('offline');
+  });
+
+  it('remembers places for instant detail screens, with a memory cap', async () => {
+    const names = Array.from({ length: 6000 }, (_, i) => `Place ${i}`);
+    const svc = new PlacesService({ fetchJson: jest.fn(async () => overpassJson(names)) as any, overpassEndpoints: ['o1'], photonUrl: 'p' });
+    await svc.nearby({ center: SADDAR, radiusM: 10000 });
+    expect(svc.getKnown('osm:node/6000')?.name).toBe('Place 5999');
+    expect(svc.getKnown('osm:node/1')).toBeUndefined(); // oldest evicted
+  });
+});
+
+describe('PlacesService.search', () => {
+  const photon = {
+    features: [{ geometry: { coordinates: [67.03, 24.87] }, properties: { osm_id: 77, osm_type: 'N', osm_key: 'amenity', osm_value: 'restaurant', name: 'Hidden Gem Nihari' } }],
+  };
+
+  it('finds places outside our list via Photon and merges database results first', async () => {
+    const fetchJson = jest.fn(async () => photon);
+    const svc = new PlacesService({ fetchJson: fetchJson as any, getSupabase: () => fakeSupabase({ search: [dbRow('db1', 'Nihari Inn')] }), overpassEndpoints: [], photonUrl: 'p' });
+    const r = await svc.search('nihari', SADDAR);
+    expect(r.map((p) => p.name)).toEqual(['Nihari Inn', 'Hidden Gem Nihari']);
+    expect(svc.getKnown('osm:node/77')?.name).toBe('Hidden Gem Nihari');
+  });
+
+  it('still returns local matches when every remote source fails', async () => {
+    const svc = new PlacesService({ fetchJson: jest.fn().mockRejectedValue(new Error('offline')), getSupabase: () => fakeSupabase({ throws: true }), overpassEndpoints: [], photonUrl: 'p' });
+    svc.remember([{ id: 'x', name: 'Local Biryani', category: 'eat', kind: 'restaurant', lat: SADDAR.lat, lng: SADDAR.lng, priceStatus: 'unknown', source: 'osm' }]);
+    expect((await svc.search('biryani', SADDAR)).map((p) => p.id)).toEqual(['x']);
+    expect(await svc.search('   ', SADDAR)).toEqual([]);
+  });
+});
+
+describe('PlacesService.byId', () => {
+  it('uses memory, then the database, then OpenStreetMap', async () => {
+    const fetchJson = jest.fn(async () => ({ elements: [{ type: 'way', id: 5, center: { lat: 24.86, lon: 67.03 }, tags: { tourism: 'museum', name: 'National Museum' } }] }));
+    const svc = new PlacesService({ fetchJson: fetchJson as any, getSupabase: () => fakeSupabase({ byId: dbRow('db9', 'DB Place') }), overpassEndpoints: ['o1'], photonUrl: 'p' });
+    expect((await svc.byId('db9'))?.name).toBe('DB Place');
+    const noDb = new PlacesService({ fetchJson: fetchJson as any, getSupabase: () => fakeSupabase({}), overpassEndpoints: ['o1'], photonUrl: 'p' });
+    expect((await noDb.byId('osm:way/5'))?.name).toBe('National Museum');
+    expect(await noDb.byId('not-an-osm-id')).toBeNull();
+    expect(await noDb.byId('osm:node/abc')).toBeNull();
+  });
+});

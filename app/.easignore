@@ -1,0 +1,11 @@
+# Files not uploaded to Expo's build servers (used because the project is built without git).
+node_modules/
+.expo/
+dist/
+web-build/
+coverage/
+.env
+.env*.local
+*.log
+start-web.cmd
+assets/source/

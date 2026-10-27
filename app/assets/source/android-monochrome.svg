@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Single-colour version for Android's themed icons. -->
+  <g transform="translate(347 286) scale(3.3)">
+    <path fill-rule="evenodd" d="M50 8 C31 8 17 22 17 41 C17 64 50 96 50 96 C50 96 83 64 83 41 C83 22 69 8 50 8 Z M50 27 A13 13 0 1 0 50.01 27 Z" fill="#FFFFFF"/>
+  </g>
+</svg>
