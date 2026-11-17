@@ -4,7 +4,7 @@ import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { formatDistance, estimateMinutes, formatMinutes, suggestedMode } from '@/lib/geo';
 import { hoursStatus } from '@/lib/openingHours';
-import { localAreaName } from '@/lib/karachi';
+import { cityById, cityName, cityNeedsLabel, localAreaName } from '@/lib/regions';
 import { hasPrices, priceLabel } from '@/lib/price';
 import type { Place } from '@/lib/types';
 import { useApp } from '@/state/AppContext';
@@ -70,13 +70,43 @@ export function PlaceImage({ place, width, height, style }: { place: Place; widt
   );
 }
 
+/**
+ * "F-7, Islamabad" for places in a region with more than one city, so people know which side of the
+ * border a place is on; just the area where the region is a single city.
+ */
+export function placeWhere(place: Place, lang: 'en' | 'ur'): string {
+  const area = localAreaName(place.area, lang, cityById(place.city)?.regionId);
+  if (!place.city || !cityNeedsLabel(place.city)) return area;
+  const city = cityName(place.city, lang);
+  if (!area) return city;
+  const enName = cityName(place.city, 'en').toLowerCase();
+  return area.toLowerCase().includes(enName) || area.includes(city) ? area : `${area}, ${city}`;
+}
+
 export function KindLabel({ place }: { place: Place }) {
   const { lang } = useApp();
   const kind = place.cuisine ? place.cuisine.split(/[;,]/)[0].replace(/_/g, ' ') : place.kind.replace(/_/g, ' ');
-  return (
+  const where = placeWhere(place, lang);
+  const label = (
     <Txt size={13} color={colors.muted} numberOfLines={1}>
       {kind.charAt(0).toUpperCase() + kind.slice(1)}
-      {place.area ? ` · ${localAreaName(place.area, lang)}` : ''}
+      {where ? ` · ${where}` : ''}
+    </Txt>
+  );
+  if (place.source !== 'google') return label;
+  return (
+    <View>
+      {label}
+      <GoogleMark />
+    </View>
+  );
+}
+
+/** Google's required credit for its place information when it isn't shown on a Google map. */
+export function GoogleMark() {
+  return (
+    <Txt size={11} w="semibold" color="#5F6368" testID="google-mark" accessibilityLabel="Information from Google Maps">
+      Google Maps
     </Txt>
   );
 }

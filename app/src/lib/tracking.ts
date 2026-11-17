@@ -16,7 +16,8 @@ export type TrackEventType =
   | 'rate'
   | 'add_photo'
   | 'submit_place'
-  | 'view_event';
+  | 'view_event'
+  | 'plan_day';
 
 export interface TrackEvent {
   type: TrackEventType;

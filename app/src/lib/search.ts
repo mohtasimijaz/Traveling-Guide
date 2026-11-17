@@ -48,6 +48,7 @@ const SYNONYMS: { match: string[]; intent: Omit<Intent, 'words'> & { words?: str
   { match: ['beach', 'sea', 'seaview', 'samandar'], intent: { category: 'visit', kinds: ['beach'], words: ['beach', 'sea'] } },
   { match: ['museum'], intent: { category: 'visit', kinds: ['museum'], words: ['museum'] } },
   { match: ['park', 'garden', 'bagh'], intent: { category: 'visit', kinds: ['park', 'garden'], words: ['park', 'garden', 'bagh'] } },
+  { match: ['trail', 'trails', 'hiking', 'hike', 'viewpoint', 'view', 'nature', 'margalla', 'hills', 'pahar'], intent: { category: 'visit', kinds: ['viewpoint', 'park', 'attraction'], words: ['trail', 'margalla', 'view', 'hill'] } },
   { match: ['mall', 'shopping', 'market', 'bazaar', 'bazar'], intent: { category: 'visit', kinds: ['mall', 'marketplace'], words: ['mall', 'market', 'bazaar'] } },
   { match: ['monument', 'heritage', 'historic', 'landmark', 'sightseeing', 'tourist', 'visit'], intent: { category: 'visit', kinds: ['historic', 'attraction', 'museum'] } },
   { match: ['mosque', 'masjid', 'namaz', 'pray', 'prayer'], intent: { category: 'need', kinds: ['place_of_worship'], words: ['masjid', 'mosque'] } },

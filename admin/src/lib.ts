@@ -11,7 +11,7 @@ export function sb(): SupabaseClient {
   return supabase;
 }
 
-/** "27 Oct, 9:41 pm" in Karachi time, whatever the admin's computer is set to. */
+/** "27 Oct, 9:41 pm" in Pakistan time, whatever the admin's computer is set to. */
 export function formatWhen(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -32,6 +32,7 @@ export const EVENT_LABELS: Record<string, string> = {
   add_photo: 'Added photo',
   submit_place: 'Added place',
   view_event: 'Viewed event',
+  plan_day: 'Planned a day',
 };
 
 export interface ActivityRow {
@@ -109,7 +110,7 @@ export function validateEvent(e: EventDraft): Record<string, string> {
   if (hasLat && hasLng) {
     const lat = Number(e.lat);
     const lng = Number(e.lng);
-    if (!(lat >= 24.5 && lat <= 25.5) || !(lng >= 66.5 && lng <= 67.8)) errors.lat = 'Location must be inside Karachi';
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !(lat >= 23.5 && lat <= 37.2 && lng >= 60.8 && lng <= 77.9)) errors.lat = 'Location must be in Pakistan';
   }
   return errors;
 }

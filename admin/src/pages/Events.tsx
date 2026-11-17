@@ -16,7 +16,7 @@ interface EventRow {
 
 const EMPTY: EventDraft = { title: '', venue: '', starts_at: '', ends_at: '', description: '', price_text: '', lat: '', lng: '' };
 
-/** datetime-local value (no timezone) treated as Karachi time. */
+/** datetime-local value (no timezone) treated as Pakistan time. */
 const toIso = (local: string) => (local ? new Date(`${local}:00+05:00`).toISOString() : null);
 const toLocal = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 5 * 3600000).toISOString().slice(0, 16) : '');
 
@@ -40,7 +40,7 @@ export function EventForm({ initial, onSave, onCancel }: { initial: EventDraft; 
       <label>Venue<input value={d.venue} onChange={set('venue')} /></label>
       {errors.venue ? <span className="error">{errors.venue}</span> : null}
       <div className="row">
-        <label style={{ flex: 1 }}>Starts (Karachi time)<input type="datetime-local" value={d.starts_at} onChange={set('starts_at')} /></label>
+        <label style={{ flex: 1 }}>Starts (Pakistan time)<input type="datetime-local" value={d.starts_at} onChange={set('starts_at')} /></label>
         <label style={{ flex: 1 }}>Ends (optional)<input type="datetime-local" value={d.ends_at} onChange={set('ends_at')} /></label>
       </div>
       {errors.starts_at ? <span className="error">{errors.starts_at}</span> : null}

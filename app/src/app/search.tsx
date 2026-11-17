@@ -46,7 +46,7 @@ export default function SearchScreen() {
 
   const nearby = useNearby(location.coords, Math.min(radius, 10000), category);
 
-  // Free-text search across Karachi (database + OpenStreetMap search).
+  // Free-text search across the user's region (database + OpenStreetMap search).
   useEffect(() => {
     if (!debounced) return;
     const controller = new AbortController();
@@ -67,7 +67,7 @@ export default function SearchScreen() {
 
   const results: RankedPlace[] = useMemo(() => {
     const pool = debounced ? dedupePlaces([...remote, ...nearby.places]) : nearby.places;
-    // With a query we search all of Karachi unless the user picked a distance on purpose.
+    // With a query we search the whole region unless the user picked a distance on purpose.
     const useRadius = !debounced || radius !== 3000;
     const filtered = applyFilters(pool, { category, maxBand: band, openNow, query: debounced, radiusM: useRadius ? radius : undefined }, location.coords);
     return sortPlaces(filtered, sort).slice(0, 200);

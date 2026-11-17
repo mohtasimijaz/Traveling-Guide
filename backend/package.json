@@ -3,8 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "import:karachi": "tsx scripts/import-karachi.ts",
-    "import:dry": "tsx scripts/import-karachi.ts --dry-run",
+    "import": "tsx scripts/import-places.ts",
+    "import:dry": "tsx scripts/import-places.ts --dry-run",
+    "import:karachi": "tsx scripts/import-places.ts --region karachi",
+    "import:twin": "tsx scripts/import-places.ts --region twin",
     "test": "vitest run",
     "test:stress": "vitest run tests/stress",
     "typecheck": "tsc --noEmit"

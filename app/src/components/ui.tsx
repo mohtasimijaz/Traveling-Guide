@@ -93,7 +93,8 @@ export function Chip({ label, selected, onPress, testID }: { label: string; sele
   );
 }
 
-type ButtonVariant = 'primary' | 'accent' | 'outline' | 'dark';
+/** outlineLight: an outline button on a dark background. */
+type ButtonVariant = 'primary' | 'accent' | 'outline' | 'outlineLight' | 'dark';
 
 export function Button({
   label,
@@ -114,8 +115,8 @@ export function Button({
   testID?: string;
   accessibilityLabel?: string;
 }) {
-  const bg = { primary: colors.sea, accent: colors.coral, outline: 'transparent', dark: colors.ink }[variant];
-  const fg = { primary: colors.white, accent: colors.ink, outline: colors.ink, dark: colors.sand }[variant];
+  const bg = { primary: colors.sea, accent: colors.coral, outline: 'transparent', outlineLight: 'transparent', dark: colors.ink }[variant];
+  const fg = { primary: colors.white, accent: colors.ink, outline: colors.ink, outlineLight: colors.sand, dark: colors.sand }[variant];
   return (
     <PressScale
       onPress={loading ? undefined : onPress}
@@ -123,7 +124,7 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ busy: !!loading }}
-      style={[styles.button, { backgroundColor: bg }, variant === 'outline' && styles.buttonOutline, style]}
+      style={[styles.button, { backgroundColor: bg }, (variant === 'outline' || variant === 'outlineLight') && styles.buttonOutline, style]}
     >
       {loading ? (
         <ActivityIndicator color={fg} />

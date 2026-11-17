@@ -2,11 +2,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
 import { translate, type Lang, type StringKey } from '@/lib/i18n';
-import { DEFAULT_LOCATION, findArea, isInKarachi, type KarachiArea } from '@/lib/karachi';
+import { cityById, cityFor, defaultArea, findArea, nearestArea, regionFor, setCatalog, type Area } from '@/lib/regions';
 import type { TrackData, TrackEventType } from '@/lib/tracking';
-import type { LatLng, Place } from '@/lib/types';
+import type { CityId, LatLng, Place, RegionId } from '@/lib/types';
+import { cachedCatalog, fetchCatalog } from '@/services/catalog';
 import { loadFavorites, saveFavorites, syncFavorite } from '@/services/favorites';
 import { areaLabel, currentPosition, getPermission, requestPermission, type PermissionState } from '@/services/location';
+import { placesService } from '@/services/places';
 import { getSupabase } from '@/services/supabase';
 import { getDeviceId, tracker } from '@/services/tracking';
 
@@ -18,13 +20,23 @@ interface Settings {
   consent: boolean;
   /** Area picked by hand when GPS is off. */
   area?: string;
+  /** Region of that area (several cities have a "Saddar"). */
+  region?: RegionId;
+  /** Position of a place picked from search ("Faisal Mosque"), which isn't in the area list. */
+  point?: { lat: number; lng: number; city?: CityId };
 }
 
-export type LocationSource = 'gps' | 'area' | 'default' | 'outside';
+export type LocationSource = 'gps' | 'area' | 'default';
 
 export interface UserLocation {
   coords: LatLng;
   label: string;
+  /** The listed region the user is in, or null in a city we haven't added yet (places then come live from OpenStreetMap). */
+  region: RegionId | null;
+  /** Listed city the user is in, for labels only. */
+  city?: CityId;
+  /** City name from the map, for cities we haven't listed ("Lahore"). */
+  cityLabel?: string;
   source: LocationSource;
   permission: PermissionState;
 }
@@ -45,7 +57,10 @@ interface AppValue {
   location: UserLocation;
   refreshLocation: () => Promise<void>;
   enableLocation: () => Promise<PermissionState>;
-  chooseArea: (area: KarachiArea) => void;
+  chooseArea: (area: Area) => void;
+  chooseRegion: (region: RegionId) => void;
+  /** Changes when a newer city list arrives from the database. */
+  catalogVersion: number;
   favorites: Place[];
   isFavorite: (id: string) => boolean;
   toggleFavorite: (place: Place) => void;
@@ -55,12 +70,19 @@ interface AppValue {
 
 const AppContext = createContext<AppValue | null>(null);
 
-const defaultLocation = (permission: PermissionState = 'undetermined'): UserLocation => ({
-  coords: { lat: DEFAULT_LOCATION.lat, lng: DEFAULT_LOCATION.lng },
-  label: DEFAULT_LOCATION.name,
-  source: 'default',
+const regionOf = (a: Area): RegionId | null => cityById(a.city)?.regionId ?? regionFor(a);
+
+const areaLocation = (a: Area, source: LocationSource, permission: PermissionState): UserLocation => ({
+  coords: { lat: a.lat, lng: a.lng },
+  label: a.name,
+  region: regionOf(a),
+  city: a.city,
+  source,
   permission,
 });
+
+const defaultLocation = (permission: PermissionState = 'undetermined', region?: RegionId): UserLocation =>
+  areaLocation(defaultArea(region), 'default', permission);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -68,6 +90,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useState<UserLocation>(defaultLocation());
   const [favorites, setFavorites] = useState<Place[]>([]);
   const [session, setSession] = useState<Session | null>(null);
+  const [catalogVersion, setCatalogVersion] = useState(0);
   const settingsRef = useRef(settings);
   const locationRef = useRef(location);
   useEffect(() => {
@@ -83,25 +106,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next)).catch(() => {});
   }, []);
 
-  const resolveLocation = useCallback(async (permission: PermissionState, area?: string) => {
+  const resolveLocation = useCallback(async (permission: PermissionState, area?: string, savedRegion?: RegionId, point?: Settings['point']) => {
+    const chosen: Area | undefined = findArea(area, savedRegion) ?? (area && point ? { name: area, nameUr: area, lat: point.lat, lng: point.lng, city: point.city ?? '' } : undefined);
     if (permission === 'granted') {
       const pos = await currentPosition();
-      if (pos && isInKarachi(pos)) {
-        setLocation({ coords: pos, label: 'Karachi', source: 'gps', permission });
-        const label = await areaLabel(pos);
-        setLocation((cur) => (cur.coords === pos ? { ...cur, label } : cur));
-        return;
-      }
       if (pos) {
-        // Outside Karachi (e.g. testing from elsewhere): show the city centre instead.
-        const chosen = findArea(area) ?? DEFAULT_LOCATION;
-        setLocation({ coords: { lat: chosen.lat, lng: chosen.lng }, label: chosen.name, source: 'outside', permission });
+        // Always the real position, in any city: places, distances and directions are measured from here.
+        const region = regionFor(pos);
+        const near = nearestArea(pos, region)?.name ?? '';
+        setLocation({ coords: pos, label: near, region, city: cityFor(pos, near).city, source: 'gps', permission });
+        const where = await areaLabel(pos);
+        const city = cityFor(pos, where.area, where.cityName).city;
+        setLocation((cur) => (cur.coords === pos ? { ...cur, label: where.area || cur.label, city, cityLabel: where.cityName } : cur));
         return;
       }
     }
-    const chosen = findArea(area);
-    if (chosen) setLocation({ coords: { lat: chosen.lat, lng: chosen.lng }, label: chosen.name, source: 'area', permission });
-    else setLocation(defaultLocation(permission));
+    if (chosen) setLocation(areaLocation(chosen, 'area', permission));
+    else setLocation(defaultLocation(permission, savedRegion));
   }, []);
 
   // Load saved settings, favourites and session once.
@@ -115,10 +136,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // Corrupt settings: start fresh.
       }
-      const [favs, deviceId, permission] = await Promise.all([loadFavorites(), getDeviceId(), getPermission()]);
+      const [favs, deviceId, permission, cached] = await Promise.all([loadFavorites(), getDeviceId(), getPermission(), cachedCatalog()]);
       if (cancelled) return;
+      // The last city list we saw, until the database sends a newer one.
+      if (cached) setCatalog(cached);
       setSettings(saved);
       setFavorites(favs);
+      // Saved places open instantly, including ones from Google, which aren't stored anywhere else.
+      placesService.remember(favs);
       tracker.setContext({ deviceId, enabled: saved.consent });
       await tracker.restore();
       tracker.start();
@@ -133,7 +158,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       setReady(true);
       if (saved.consent) tracker.track('app_open');
-      void resolveLocation(permission, saved.area);
+      void resolveLocation(permission, saved.area, saved.region, saved.point);
+      fetchCatalog()
+        .then((fresh) => {
+          if (!fresh || cancelled) return;
+          setCatalog(fresh);
+          setCatalogVersion((v) => v + 1);
+          // Newly added cities: re-label where the user already is.
+          setLocation((cur) => ({
+            ...cur,
+            region: regionFor(cur.coords),
+            city: cur.source === 'gps' ? cityFor(cur.coords, cur.label, cur.cityLabel).city : cur.city,
+          }));
+        })
+        .catch(() => {});
     })();
     return () => {
       cancelled = true;
@@ -175,22 +213,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const refreshLocation = useCallback(async () => {
     const permission = await getPermission();
-    await resolveLocation(permission, settingsRef.current.area);
+    await resolveLocation(permission, settingsRef.current.area, settingsRef.current.region, settingsRef.current.point);
   }, [resolveLocation]);
 
   const enableLocation = useCallback(async () => {
     const permission = await requestPermission();
-    await resolveLocation(permission, settingsRef.current.area);
+    await resolveLocation(permission, settingsRef.current.area, settingsRef.current.region, settingsRef.current.point);
     return permission;
   }, [resolveLocation]);
 
   const chooseArea = useCallback(
-    (area: KarachiArea) => {
-      persistSettings({ ...settingsRef.current, area: area.name });
-      setLocation((cur) => ({ coords: { lat: area.lat, lng: area.lng }, label: area.name, source: 'area', permission: cur.permission }));
+    (area: Area) => {
+      const region = regionOf(area) ?? undefined;
+      // Places from search aren't in the area list, so their position is saved with them.
+      const listed = findArea(area.name, region);
+      persistSettings({ ...settingsRef.current, area: area.name, region, point: listed ? undefined : { lat: area.lat, lng: area.lng, city: area.city || undefined } });
+      setLocation((cur) => areaLocation(area, 'area', cur.permission));
     },
     [persistSettings]
   );
+
+  const chooseRegion = useCallback((region: RegionId) => chooseArea(defaultArea(region)), [chooseArea]);
 
   const favoriteIds = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
   const isFavorite = useCallback((id: string) => favoriteIds.has(id), [favoriteIds]);
@@ -229,13 +272,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshLocation,
       enableLocation,
       chooseArea,
+      chooseRegion,
+      catalogVersion,
       favorites,
       isFavorite,
       toggleFavorite,
       session,
       track,
     }),
-    [ready, settings, setLang, t, completeOnboarding, location, refreshLocation, enableLocation, chooseArea, favorites, isFavorite, toggleFavorite, session, track]
+    [ready, settings, setLang, t, completeOnboarding, location, refreshLocation, enableLocation, chooseArea, chooseRegion, catalogVersion, favorites, isFavorite, toggleFavorite, session, track]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

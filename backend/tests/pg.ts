@@ -3,7 +3,13 @@ import { fileURLToPath } from 'node:url';
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 
-const MIGRATION = fileURLToPath(new URL('../supabase/migrations/20261027000000_init.sql', import.meta.url));
+// The storage migration needs Supabase's storage schema, so it is tested separately.
+export const MIGRATIONS = ['20261027000000_init.sql', '20261028000000_multicity.sql', '20261029000000_search_by_city.sql', '20261102000000_cities.sql', '20261103000000_google_places.sql'];
+const migrationPath = (f: string) => fileURLToPath(new URL(`../supabase/migrations/${f}`, import.meta.url));
+
+export async function runMigration(db: PGlite, file: string) {
+  await db.exec(readFileSync(migrationPath(file), 'utf8'));
+}
 
 /**
  * Minimal stand-ins for what Supabase provides (auth schema, auth.uid(), API roles) so the real
@@ -27,10 +33,11 @@ alter default privileges in schema public grant all on sequences to anon, authen
 alter default privileges in schema public grant all on functions to anon, authenticated;
 `;
 
-export async function freshDb(): Promise<PGlite> {
+/** A new in-memory database with the given migrations applied (all of them by default). */
+export async function freshDb(migrations: string[] = MIGRATIONS): Promise<PGlite> {
   const db = await PGlite.create({ extensions: { pg_trgm } });
   await db.exec(SUPABASE_STUBS);
-  await db.exec(readFileSync(MIGRATION, 'utf8'));
+  for (const m of migrations) await runMigration(db, m);
   return db;
 }
 

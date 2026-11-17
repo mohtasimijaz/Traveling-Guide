@@ -205,9 +205,10 @@ describe('row level security', () => {
     expect((await as(db, null, (tx) => tx.query('select * from public.photos'))).rows.length).toBe(1);
   });
 
-  it('place submissions must be inside Karachi', async () => {
+  it('place submissions must be inside Pakistan', async () => {
     await as(db, alice, (tx) => tx.query(`insert into public.place_submissions (name, category, lat, lng) values ('New Dhaba','eat',24.86,67.03)`));
-    await expect(as(db, alice, (tx) => tx.query(`insert into public.place_submissions (name, category, lat, lng) values ('Lahore Place','eat',31.5,74.3)`))).rejects.toThrow();
+    await as(db, alice, (tx) => tx.query(`insert into public.place_submissions (name, category, lat, lng) values ('Lahore Place','eat',31.5,74.3)`));
+    await expect(as(db, alice, (tx) => tx.query(`insert into public.place_submissions (name, category, lat, lng) values ('Dubai Place','eat',25.2,55.27)`))).rejects.toThrow();
   });
 });
 

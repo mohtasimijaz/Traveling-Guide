@@ -218,22 +218,27 @@ describe('Home', () => {
     await renderWithApp(<Home />);
     await fireEvent.press(screen.getByTestId('home-search'));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/search', params: { category: 'eat' } });
-    await fireEvent.press(screen.getByTestId('collection-beach'));
+    await fireEvent.press(screen.getByTestId('collection-beaches'));
     expect(router.push).toHaveBeenLastCalledWith({ pathname: '/search', params: { q: 'beach', category: 'visit', radius: '25000' } });
   });
 
-  it('tells testers outside Karachi what is shown and offers the area list', async () => {
+  it('in a city not added yet, uses the real position and says the city is coming', async () => {
+    const LAHORE = { lat: 31.5204, lng: 74.3587 };
     placesService.nearby.mockResolvedValue({ places: [], fromCache: false });
-    const { app } = await renderWithApp(<Home />, { location: { coords: SADDAR, label: 'Saddar', source: 'outside', permission: 'granted' } });
-    expect(screen.getByText(/outside Karachi, so we're showing places near Saddar/)).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('location-banner'));
-    expect(app.enableLocation).not.toHaveBeenCalled();
-    expect(await screen.findByTestId('area-Clifton')).toBeTruthy();
+    await renderWithApp(<Home />, { location: { coords: LAHORE, label: 'Gulberg', region: null, cityLabel: 'Lahore', source: 'gps', permission: 'granted' } });
+    expect(screen.getByTestId('location-label')).toHaveTextContent('Gulberg, Lahore');
+    expect(screen.getByText(/We're still adding Lahore/)).toBeTruthy();
+    expect(screen.queryByTestId('location-banner')).toBeNull();
+    // Places are asked for around the real position, not a listed city.
+    expect(placesService.nearby).toHaveBeenCalledWith(expect.objectContaining({ center: LAHORE }));
+    // Generic cards instead of another city's collections.
+    expect(screen.getByText('Food streets nearby')).toBeTruthy();
+    expect(screen.queryByText('Food streets of Karachi')).toBeNull();
   });
 
   it('nudges the user to turn on location when it is off', async () => {
     placesService.nearby.mockResolvedValue({ places: [], fromCache: false });
-    const { app } = await renderWithApp(<Home />, { location: { coords: SADDAR, label: 'Saddar', source: 'default', permission: 'denied' } });
+    const { app } = await renderWithApp(<Home />, { location: { coords: SADDAR, label: 'Saddar', region: 'karachi', city: 'karachi', source: 'default', permission: 'denied' } });
     await fireEvent.press(screen.getByTestId('location-banner'));
     expect(app.enableLocation).toHaveBeenCalled();
   });

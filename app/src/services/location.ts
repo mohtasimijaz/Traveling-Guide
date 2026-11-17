@@ -2,8 +2,8 @@ import * as Location from 'expo-location';
 import { config } from '@/lib/config';
 import { isValidLatLng } from '@/lib/geo';
 import { fetchJson } from '@/lib/http';
-import { isInKarachi, nearestArea } from '@/lib/karachi';
-import { photonAreaLabel, photonReverseUrl } from '@/lib/photon';
+import { nearestArea, regionFor } from '@/lib/regions';
+import { photonAreaLabel, photonCityName, photonReverseUrl } from '@/lib/photon';
 import type { LatLng } from '@/lib/types';
 
 export type PermissionState = 'granted' | 'denied' | 'undetermined';
@@ -46,14 +46,24 @@ export async function currentPosition(): Promise<LatLng | null> {
   return null;
 }
 
-/** "Saddar" style label for a position, from free reverse geocoding with a local fallback. */
-export async function areaLabel(p: LatLng): Promise<string> {
+export interface PlaceLabel {
+  /** "Saddar", "F-7", "Gulberg". */
+  area: string;
+  /** City name from the map ("Lahore"), used for cities we haven't listed yet. */
+  cityName?: string;
+}
+
+/** Where a position is, from free reverse geocoding, with our own area list as the offline fallback. */
+export async function areaLabel(p: LatLng): Promise<PlaceLabel> {
+  const fallback = nearestArea(p, regionFor(p))?.name;
   try {
     const json = await fetchJson(photonReverseUrl(config.photonUrl, p), { timeoutMs: 6000, retries: 0 });
-    const label = photonAreaLabel(json);
-    if (label) return label;
+    const area = photonAreaLabel(json);
+    const cityName = photonCityName(json) ?? undefined;
+    if (area) return { area, cityName };
+    if (cityName) return { area: fallback ?? cityName, cityName };
   } catch {
     // Offline or rate limited.
   }
-  return isInKarachi(p) ? nearestArea(p).name : 'Karachi';
+  return { area: fallback ?? '' };
 }

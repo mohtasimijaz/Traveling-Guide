@@ -24,7 +24,7 @@ export function getSupabase(): SupabaseClient | null {
 
 export class BackendMissingError extends Error {
   constructor() {
-    super('Karachi Guide server is not connected');
+    super('Travelling Guide server is not connected');
     this.name = 'BackendMissingError';
   }
 }

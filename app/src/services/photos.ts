@@ -19,7 +19,7 @@ export async function photosFor(place: Place): Promise<PlacePhoto[]> {
   if (place.photoUrl) out.push({ url: place.photoUrl, credit: place.photoCredit });
   if (hasBackend()) {
     try {
-      for (const url of await listPhotos(place.id)) out.push({ url, credit: 'Karachi Guide community' });
+      for (const url of await listPhotos(place.id)) out.push({ url, credit: 'Travelling Guide community' });
     } catch {
       // Photos are optional; the illustration is shown instead.
     }

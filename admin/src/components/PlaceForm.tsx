@@ -4,13 +4,16 @@ import {
   buildPlaceRow,
   CATEGORY_LABELS,
   changedFields,
+  cityOptions,
   DAY_NAMES,
   draftFromPlace,
   emptyDraft,
   KINDS,
   parseCoordinates,
+  regionStarts,
   resizeImage,
   type Category,
+  type CityId,
   type DbPlace,
   type PlaceDraft,
   type PlaceRowOut,
@@ -53,7 +56,7 @@ export const supabaseSaver: PlaceSaver = {
     if (appr.error) throw new Error(appr.error.message);
     if (makeMain) {
       const url = db.storage.from('place-photos').getPublicUrl(path).data.publicUrl;
-      const main = await db.from('places').update({ photo_url: url, photo_credit: 'Karachi Guide' }).eq('id', placeId);
+      const main = await db.from('places').update({ photo_url: url, photo_credit: 'Travelling Guide' }).eq('id', placeId);
       if (main.error) throw new Error(main.error.message);
     }
   },
@@ -77,6 +80,9 @@ export function PlaceForm({ place, onClose, onSaved, saver = supabaseSaver }: { 
   const [makeMain, setMakeMain] = useState(!place?.photo_url);
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState('');
+  // Which city the map opens on for a new place.
+  const regions = regionStarts();
+  const [mapRegion, setMapRegion] = useState(regions[0].id);
 
   const set = <K extends keyof PlaceDraft>(k: K, v: PlaceDraft[K]) => setD((cur) => ({ ...cur, [k]: v }));
   const setDay = (i: number, patch: Partial<PlaceDraft['week'][number]>) => setD((cur) => ({ ...cur, week: cur.week.map((x, j) => (j === i ? { ...x, ...patch } : x)) }));
@@ -138,7 +144,17 @@ export function PlaceForm({ place, onClose, onSaved, saver = supabaseSaver }: { 
 
         <fieldset className="group">
           <legend>Location</legend>
+          {!place && d.lat == null ? (
+            <Field label="Open the map on">
+              <select value={mapRegion} onChange={(e) => setMapRegion(e.target.value)}>
+                {regions.map((r) => (
+                  <option key={r.id} value={r.id}>{r.name}</option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
           <MapPicker
+            center={(regions.find((r) => r.id === mapRegion) ?? regions[0]).center}
             value={d.lat != null && d.lng != null ? { lat: d.lat, lng: d.lng } : null}
             onChange={(p) => {
               setD((cur) => ({ ...cur, lat: p.lat, lng: p.lng }));
@@ -159,7 +175,16 @@ export function PlaceForm({ place, onClose, onSaved, saver = supabaseSaver }: { 
           <div className="row">
             <Field label="Address (optional)"><input value={d.address} onChange={(e) => set('address', e.target.value)} placeholder="12 Burns Road, Saddar" /></Field>
             <Field label="Area (optional)"><input value={d.area} onChange={(e) => set('area', e.target.value)} placeholder="Saddar" /></Field>
+            <Field label="City">
+              <select value={d.city} onChange={(e) => set('city', e.target.value as '' | CityId)} aria-label="City">
+                <option value="">Automatic (official boundary)</option>
+                {cityOptions().map(([id, name]) => (
+                  <option key={id} value={id}>{name}</option>
+                ))}
+              </select>
+            </Field>
           </div>
+          {place?.city_review && !d.city ? <p className="muted" style={{ margin: 0 }}>This place is near a city border. Pick its city to confirm it.</p> : null}
         </fieldset>
 
         <div className="row">

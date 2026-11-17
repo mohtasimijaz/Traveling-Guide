@@ -82,8 +82,12 @@ export function buildMapHtml(init: MapInit): string {
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css">
 <style>
 html,body,#map{margin:0;height:100%;width:100%;background:#ECE6DA;font-family:-apple-system,Roboto,sans-serif}
-.pin{padding:6px 10px;border-radius:12px;color:#fff;font-weight:800;font-size:12px;border:2px solid #fff;box-shadow:0 4px 12px rgba(11,31,42,.25);white-space:nowrap;cursor:pointer;transition:transform .15s;animation:drop .5s cubic-bezier(.2,.8,.3,1.2) both}
-.pin.sel{background:#0B1F2A!important;transform:scale(1.15);z-index:5}
+/* MapLibre places each marker by setting transform on .pin-wrap. Anything that animates or scales goes
+   on the inner .pin; otherwise it overrides that position and every pin jumps to the top-left corner. */
+.pin-wrap{cursor:pointer}
+.pin-wrap.sel{z-index:5}
+.pin{padding:6px 10px;border-radius:12px;color:#fff;font-weight:800;font-size:12px;border:2px solid #fff;box-shadow:0 4px 12px rgba(11,31,42,.25);white-space:nowrap;transition:transform .15s;transform-origin:50% 100%;animation:drop .5s cubic-bezier(.2,.8,.3,1.2) both}
+.pin-wrap.sel .pin{background:#0B1F2A!important;transform:scale(1.15)}
 .me{width:16px;height:16px;border-radius:50%;background:#2F7BEA;border:3px solid #fff;box-shadow:0 0 0 6px rgba(47,123,234,.25)}
 .err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#0B1F2A;font-size:15px}
 @keyframes drop{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
@@ -115,10 +119,13 @@ html,body,#map{margin:0;height:100%;width:100%;background:#ECE6DA;font-family:-a
     (pins || []).forEach(function(p, i){
       if (typeof p.lat !== 'number' || typeof p.lng !== 'number') return;
       var el = document.createElement('div');
-      el.className = 'pin'; el.textContent = String(p.label || '');
-      el.style.background = /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : '#5B6B73';
-      el.style.animationDelay = Math.min(i * 25, 600) + 'ms';
+      el.className = 'pin-wrap';
       el.setAttribute('role', 'button');
+      var pin = document.createElement('div');
+      pin.className = 'pin'; pin.textContent = String(p.label || '');
+      pin.style.background = /^#[0-9a-fA-F]{6}$/.test(p.color) ? p.color : '#5B6B73';
+      pin.style.animationDelay = Math.min(i * 25, 600) + 'ms';
+      el.appendChild(pin);
       el.addEventListener('click', function(ev){ ev.stopPropagation(); setSelected(p.id); send({ type: 'select', id: p.id }); });
       markers[p.id] = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lng, p.lat]).addTo(map);
     });
@@ -135,6 +142,7 @@ html,body,#map{margin:0;height:100%;width:100%;background:#ECE6DA;font-family:-a
     else if (msg.type === 'select') { setSelected(msg.id); var m = markers[msg.id]; if (m) map.easeTo({ center: m.getLngLat(), duration: 400 }); }
     else if (msg.type === 'center') map.easeTo({ center: [msg.lng, msg.lat], zoom: msg.zoom || map.getZoom(), duration: 500 });
     else if (msg.type === 'user') setUser(msg.user);
+    else if (msg.type === 'inset') map.setPadding({ top: 0, left: 0, right: 0, bottom: Math.max(0, Math.min(Number(msg.bottom) || 0, 600)) });
   }
   window.__receive = handle;
   window.addEventListener('message', function(e){

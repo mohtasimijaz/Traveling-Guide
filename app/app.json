@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Karachi Guide",
+    "name": "Travelling Guide",
     "slug": "karachi-guide",
-    "version": "1.0.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "karachiguide",
@@ -46,14 +46,14 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Karachi Guide uses your location to show food, stays and sights near you."
+          "locationWhenInUsePermission": "Travelling Guide uses your location to show food, stays and sights near you."
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Karachi Guide needs your photos so you can add pictures of places for other visitors.",
-          "cameraPermission": "Karachi Guide needs the camera so you can photograph places for other visitors.",
+          "photosPermission": "Travelling Guide needs your photos so you can add pictures of places for other visitors.",
+          "cameraPermission": "Travelling Guide needs the camera so you can photograph places for other visitors.",
           "microphonePermission": false
         }
       ],
@@ -81,6 +81,14 @@
         "projectId": "c2f56b60-4357-46cb-8300-a1e82afb7aef"
       }
     },
-    "owner": "mohtasimijaz"
+    "owner": "mohtasimijaz",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/c2f56b60-4357-46cb-8300-a1e82afb7aef",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }

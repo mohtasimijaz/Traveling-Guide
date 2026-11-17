@@ -1,3 +1,4 @@
+import { overpassProblem } from '@/lib/osm';
 import { PlacesService } from '@/services/placesService';
 import type { KeyValueStorage } from '@/lib/tracking';
 
@@ -124,5 +125,65 @@ describe('PlacesService.byId', () => {
     expect((await noDb.byId('osm:way/5'))?.name).toBe('National Museum');
     expect(await noDb.byId('not-an-osm-id')).toBeNull();
     expect(await noDb.byId('osm:node/abc')).toBeNull();
+  });
+});
+
+describe('weak mobile connections', () => {
+  const RWP = { lat: 33.596, lng: 73.053 };
+  const visitRow = (id: string) => ({ id, name: `Sight ${id}`, category: 'visit', kind: 'park', lat: RWP.lat, lng: RWP.lng, price_status: 'unknown' });
+  const busy = { version: 0.6, elements: [], remark: 'runtime error: Query timed out in "query" at line 1 after 25 seconds.' };
+
+  it('recognises a busy map server that answers "OK" with nothing', () => {
+    expect(overpassProblem(busy)).toContain('timed out');
+    expect(overpassProblem({ elements: [], remark: 'runtime error: out of memory' })).toContain('out of memory');
+    expect(overpassProblem({ elements: [] })).toBeNull(); // a genuinely empty area
+    expect(overpassProblem({ elements: [{ type: 'node' }], remark: 'runtime error: timed out' })).toBeNull(); // partial but usable
+    expect(overpassProblem(null)).toBeTruthy();
+    expect(overpassProblem({ remark: 'x' })).toBeTruthy();
+  });
+
+  it('tries the database a second time before the big live-map download', async () => {
+    let calls = 0;
+    const sb = { rpc: jest.fn(async () => (++calls === 1 ? { data: null, error: { message: 'network request failed' } } : { data: [visitRow('a')], error: null })) } as any;
+    const fetchJson = jest.fn();
+    const svc = new PlacesService({ fetchJson, getSupabase: () => sb, overpassEndpoints: ['o1'], photonUrl: 'p', retryDelayMs: 0 });
+    const r = await svc.nearby({ center: RWP, radiusM: 10000, category: 'visit' });
+    expect(r.places.map((p) => p.id)).toEqual(['a']);
+    expect(sb.rpc).toHaveBeenCalledTimes(2);
+    expect(fetchJson).not.toHaveBeenCalled();
+  });
+
+  it('gives up on a hanging database request and tries again', async () => {
+    let calls = 0;
+    const sb = { rpc: jest.fn(() => (++calls === 1 ? new Promise(() => {}) : Promise.resolve({ data: [visitRow('b')], error: null }))) } as any;
+    const svc = new PlacesService({ fetchJson: jest.fn(), getSupabase: () => sb, overpassEndpoints: ['o1'], photonUrl: 'p', retryDelayMs: 0, dbTimeoutMs: 50 });
+    const r = await svc.nearby({ center: RWP, radiusM: 10000, category: 'visit' });
+    expect(r.places.map((p) => p.id)).toEqual(['b']);
+  });
+
+  it('treats a busy map server as a failure (so the app offers "Try again"), not as "nothing here"', async () => {
+    const sb = { rpc: jest.fn(async () => ({ data: null, error: { message: 'offline' } })) } as any;
+    const fetchJson = jest.fn(async () => busy);
+    const svc = new PlacesService({ fetchJson: fetchJson as any, getSupabase: () => sb, overpassEndpoints: ['o1', 'o2'], photonUrl: 'p', retryDelayMs: 0, hedgeMs: 10 });
+    await expect(svc.nearby({ center: RWP, radiusM: 10000, category: 'visit' })).rejects.toThrow();
+    // Both mirrors were asked before giving up.
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the next mirror when the first one is busy', async () => {
+    const fetchJson = jest.fn(async (url: string) => (url === 'o1' ? busy : overpassJson(['Lake View Park'])));
+    const svc = new PlacesService({ fetchJson: fetchJson as any, overpassEndpoints: ['o1', 'o2'], photonUrl: 'p', hedgeMs: 10 });
+    const r = await svc.nearby({ center: SADDAR, radiusM: 3000 });
+    expect(r.places.map((p) => p.name)).toEqual(['Lake View Park']);
+  });
+
+  it('never keeps an empty answer, so the next try asks again', async () => {
+    let answer: unknown = { elements: [] };
+    const fetchJson = jest.fn(async () => answer);
+    const svc = new PlacesService({ fetchJson: fetchJson as any, overpassEndpoints: ['o1'], photonUrl: 'p' });
+    expect((await svc.nearby({ center: SADDAR, radiusM: 3000 })).places).toEqual([]);
+    answer = overpassJson(['Frere Hall']);
+    expect((await svc.nearby({ center: SADDAR, radiusM: 3000 })).places.map((p) => p.name)).toEqual(['Frere Hall']);
+    expect(fetchJson).toHaveBeenCalledTimes(2);
   });
 });

@@ -6,14 +6,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, EmptyState, FadeIn, IconButton, PressScale, Skeleton, Txt } from '@/components/ui';
 import { formatEventDate } from '@/lib/dates';
 import { googleMapsDirectionsUrl } from '@/lib/navigation';
+import { haversineM } from '@/lib/geo';
+import { cityName, regionName } from '@/lib/regions';
 import type { KarachiEvent } from '@/lib/types';
 import { upcomingEvents } from '@/services/events';
 import { useApp } from '@/state/AppContext';
 import { colors, radius } from '@/theme';
 
+/** Pinned events this close to the user are shown, in any city. */
+const EVENT_RADIUS_M = 100_000;
+
 export default function Events() {
   const insets = useSafeAreaInsets();
-  const { t, track } = useApp();
+  const { t, track, lang, location } = useApp();
+  // Rounded so small GPS jitter doesn't reload the list.
+  const lat = Math.round(location.coords.lat * 100) / 100;
+  const lng = Math.round(location.coords.lng * 100) / 100;
+  const placeName = regionName(location.region, lang) || cityName(location.city, lang) || location.cityLabel || location.label;
   const [events, setEvents] = useState<KarachiEvent[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
@@ -22,7 +31,8 @@ export default function Events() {
     let alive = true;
     upcomingEvents()
       .then((e) => {
-        if (alive) setEvents(e);
+        // Events without a pin are kept; pinned ones show to people within 100 km.
+        if (alive) setEvents(e.filter((ev) => ev.lat == null || ev.lng == null || haversineM({ lat, lng }, { lat: ev.lat, lng: ev.lng }) <= EVENT_RADIUS_M));
       })
       .catch(() => {
         if (!alive) return;
@@ -32,7 +42,7 @@ export default function Events() {
     return () => {
       alive = false;
     };
-  }, [nonce]);
+  }, [nonce, lat, lng]);
 
   const load = useCallback(() => {
     setFailed(false);
@@ -50,7 +60,7 @@ export default function Events() {
         <View style={{ gap: 14, marginBottom: 16 }}>
           <IconButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} testID="back" />
           <Txt w="extrabold" size={28} style={{ letterSpacing: -0.6 }} accessibilityRole="header">
-            {t('eventsTitle')}
+            {t('eventsTitle', { city: placeName })}
           </Txt>
         </View>
       }

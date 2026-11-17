@@ -21,6 +21,12 @@ describe('classify', () => {
   it('prefers sight over prayer for famous mosques tagged as attractions', () => {
     expect(classify({ amenity: 'place_of_worship', tourism: 'attraction' })).toEqual({ category: 'visit', kind: 'attraction' });
   });
+  it('treats famous mosques with only a Wikidata entry or heritage listing as sights (Faisal Mosque)', () => {
+    expect(classify({ amenity: 'place_of_worship', religion: 'muslim', wikidata: 'Q500983' })).toEqual({ category: 'visit', kind: 'attraction' });
+    expect(classify({ amenity: 'place_of_worship', heritage: '2' })).toEqual({ category: 'visit', kind: 'attraction' });
+    // Hospitals and banks with Wikidata entries stay essentials.
+    expect(classify({ amenity: 'hospital', wikidata: 'Q1' })).toEqual({ category: 'need', kind: 'hospital' });
+  });
   it('ignores things the app does not list', () => {
     expect(classify({ highway: 'bus_stop' })).toBeNull();
     expect(classify({ historic: 'no' })).toBeNull();

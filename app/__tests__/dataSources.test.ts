@@ -18,13 +18,13 @@ describe('translations', () => {
   });
   it('Urdu strings are actually in Urdu script', () => {
     const urduScript = /[؀-ۿ]/;
-    const exempt = new Set(['amountPlaceholder', 'emailPlaceholder', 'codePlaceholder']);
+    const exempt = new Set(['amountPlaceholder', 'emailPlaceholder', 'codePlaceholder', 'legBy']); // placeholders and pure formats
     for (const [k, v] of Object.entries(STRINGS.ur)) if (!exempt.has(k)) expect(urduScript.test(v)).toBe(true);
   });
   it('fills placeholders, including repeated ones', () => {
     expect(translate('en', 'placesWithin', { count: 12, km: 3 })).toBe('12 places within 3 km');
     expect(translate('ur', 'confirmedBy', { n: 4 })).toContain('4');
-    expect(translate('en', 'appName')).toBe('Karachi Guide');
+    expect(translate('en', 'appName')).toBe('Travelling Guide');
   });
   it('greets by time of day', () => {
     expect(greetingKey(new Date(2026, 0, 1, 6))).toBe('goodMorning');
@@ -35,14 +35,15 @@ describe('translations', () => {
 });
 
 describe('Photon (live OpenStreetMap search)', () => {
-  it('builds Karachi-bounded URLs and escapes the query', () => {
+  it('builds URLs bounded to about 65 km around the user, in any city, and escapes the query', () => {
     const u = photonSearchUrl('https://photon.komoot.io', 'nihari & paya', { lat: 24.86, lng: 67.03 });
     expect(u).toContain('q=nihari%20%26%20paya');
-    expect(u).toContain('bbox=66.65,24.7,67.65,25.3');
+    expect(u).toContain('bbox=66.43,24.26,67.63,25.46');
+    expect(photonSearchUrl('b', 'x', { lat: 31.52, lng: 74.36 })).toContain('bbox=73.76,30.92,74.96,32.12');
     expect(photonSearchUrl('b', 'x'.repeat(500), { lat: 1, lng: 2 }).length).toBeLessThan(300);
     expect(photonReverseUrl('b', { lat: 24.86, lng: 67.03 })).toBe('b/reverse?lat=24.86000&lon=67.03000&limit=1');
   });
-  it('turns features into places and drops non-places and out-of-city results', () => {
+  it('turns features into places, drops non-places, and keeps places in cities not listed yet', () => {
     const places = photonToPlaces({
       features: [
         { geometry: { coordinates: [67.014, 24.856] }, properties: { osm_id: 1, osm_type: 'N', osm_key: 'amenity', osm_value: 'restaurant', name: 'Javed Nihari', street: 'Burns Road', district: 'Saddar' } },
@@ -52,7 +53,8 @@ describe('Photon (live OpenStreetMap search)', () => {
         { properties: { name: 'No geometry' } },
       ],
     });
-    expect(places).toHaveLength(1);
+    expect(places.map((p) => p.name)).toEqual(['Javed Nihari', 'Lahore Place']);
+    expect(places[1].city).toBeUndefined();
     expect(places[0]).toMatchObject({ id: 'osm:node/1', name: 'Javed Nihari', category: 'eat', area: 'Saddar', address: 'Burns Road, Saddar', source: 'photon', priceStatus: 'estimated' });
     expect(photonToPlaces(null)).toEqual([]);
   });

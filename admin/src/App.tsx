@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { parseCatalog } from '../../app/src/lib/catalogRows';
+import { setCatalog } from '../../app/src/lib/regions';
 import { configured, sb, supabase } from './lib';
 import { Dashboard } from './pages/Dashboard';
 import { Activity } from './pages/Activity';
@@ -7,8 +9,9 @@ import { Review } from './pages/Review';
 import { Places } from './pages/Places';
 import { Events } from './pages/Events';
 import { Login } from './pages/Login';
+import { Settings } from './pages/Settings';
 
-export type Page = 'dashboard' | 'activity' | 'review' | 'places' | 'events';
+export type Page = 'dashboard' | 'activity' | 'review' | 'places' | 'events' | 'settings';
 
 const PAGES: { id: Page; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -16,6 +19,7 @@ const PAGES: { id: Page; label: string }[] = [
   { id: 'review', label: 'Review queue' },
   { id: 'places', label: 'Places' },
   { id: 'events', label: 'Events' },
+  { id: 'settings', label: 'Settings' },
 ];
 
 export function App() {
@@ -23,6 +27,7 @@ export function App() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [page, setPage] = useState<Page>(() => (PAGES.some((p) => `#${p.id}` === location.hash) ? (location.hash.slice(1) as Page) : 'dashboard'));
   const [pending, setPending] = useState(0);
+  const [, setCatalogLoaded] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -41,6 +46,16 @@ export function App() {
       alive = false;
     };
   }, [session]);
+
+  // The cities list, so city filters, pickers and labels include cities added since this site was built.
+  useEffect(() => {
+    if (!isAdmin) return;
+    Promise.all([sb().from('regions').select('*'), sb().from('cities').select('*')]).then(([regions, cities]) => {
+      if (regions.error || cities.error) return;
+      setCatalog(parseCatalog(regions.data, cities.data));
+      setCatalogLoaded(true);
+    });
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -90,7 +105,7 @@ export function App() {
     <div className="layout">
       <nav className="side" aria-label="Admin sections">
         <div className="brand">
-          <span className="logo">K</span>Karachi Guide Admin
+          <span className="logo">T</span>Travelling Guide Admin
         </div>
         {PAGES.map((p) => (
           <button key={p.id} className={`nav ${page === p.id ? 'on' : ''}`} onClick={() => go(p.id)} aria-current={page === p.id ? 'page' : undefined}>
@@ -109,6 +124,7 @@ export function App() {
         {page === 'review' && <Review onChange={() => setPending((n) => Math.max(0, n - 1))} />}
         {page === 'places' && <Places />}
         {page === 'events' && <Events />}
+        {page === 'settings' && <Settings />}
       </main>
     </div>
   );

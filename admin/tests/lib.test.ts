@@ -42,9 +42,14 @@ describe('validateEvent', () => {
     [{ starts_at: 'garbage' }, 'starts_at'],
     [{ ends_at: '2026-11-06T18:00' }, 'ends_at'],
     [{ lat: '24.8' }, 'lat'],
-    [{ lat: '31.5', lng: '74.3' }, 'lat'],
+    [{ lat: '25.2', lng: '55.27' }, 'lat'], // Dubai: outside Pakistan
   ])('rejects %p (field %s)', (over, field) => expect(Object.keys(validateEvent({ ...ok, ...over }))).toContain(field));
   it('accepts Karachi coordinates', () => expect(validateEvent({ ...ok, lat: '24.86', lng: '67.03' })).toEqual({}));
+  it('accepts Islamabad and Rawalpindi coordinates', () => {
+    expect(validateEvent({ ...ok, lat: '33.69', lng: '73.07' })).toEqual({});
+    expect(validateEvent({ ...ok, lat: '33.6132', lng: '73.0562' })).toEqual({});
+    expect(validateEvent({ ...ok, lat: 'abc', lng: '73.05' }).lat).toBeTruthy();
+  });
 });
 
 describe('parsePriceRange', () => {

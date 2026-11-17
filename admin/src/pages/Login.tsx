@@ -41,7 +41,7 @@ export function Login() {
     <div className="center">
       <form className="card login" onSubmit={sent ? verify : send}>
         <div className="brand" style={{ marginBottom: 0 }}>
-          <span className="logo">K</span>Karachi Guide Admin
+          <span className="logo">T</span>Travelling Guide Admin
         </div>
         <p className="muted">
           {sent

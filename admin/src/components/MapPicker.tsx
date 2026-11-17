@@ -3,10 +3,11 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { LatLng } from '../placeLib';
 
-const KARACHI_CENTER: LatLng = { lat: 24.8607, lng: 67.0292 };
+const KARACHI: LatLng = { lat: 24.8607, lng: 67.0292 };
+
 
 /** Free OpenFreeMap map: click anywhere or drag the pin to set the place's location. */
-export function MapPicker({ value, onChange }: { value: LatLng | null; onChange: (p: LatLng) => void }) {
+export function MapPicker({ value, onChange, center = KARACHI }: { value: LatLng | null; onChange: (p: LatLng) => void; center?: LatLng }) {
   const box = useRef<HTMLDivElement | null>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -17,7 +18,7 @@ export function MapPicker({ value, onChange }: { value: LatLng | null; onChange:
 
   useEffect(() => {
     if (!box.current) return;
-    const start = value ?? KARACHI_CENTER;
+    const start = value ?? center;
     const m = new maplibregl.Map({ container: box.current, style: 'https://tiles.openfreemap.org/styles/liberty', center: [start.lng, start.lat], zoom: value ? 16 : 11 });
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     const pin = new maplibregl.Marker({ color: '#F26B3A', draggable: true });
@@ -45,6 +46,14 @@ export function MapPicker({ value, onChange }: { value: LatLng | null; onChange:
     marker.current.setLngLat([value.lng, value.lat]).addTo(map.current);
     map.current.easeTo({ center: [value.lng, value.lat], zoom: Math.max(map.current.getZoom(), 15) });
   }, [value]);
+
+  // Switching city before a pin is set moves the map there.
+  useEffect(() => {
+    if (value || !map.current) return;
+    map.current.easeTo({ center: [center.lng, center.lat], zoom: 11 });
+    // Only the city choice should move the map here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [center.lat, center.lng]);
 
   return <div ref={box} style={{ height: 300, borderRadius: 14, overflow: 'hidden', border: '1px solid var(--line)' }} role="application" aria-label="Map: click to set the location" />;
 }

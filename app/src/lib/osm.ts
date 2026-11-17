@@ -1,5 +1,5 @@
 import { estimatePrice } from './price';
-import { nearestArea } from './karachi';
+import { cityFor, nearestArea } from './regions';
 import type { Category, LatLng, Place } from './types';
 
 /** One element from an Overpass API JSON response. */
@@ -34,7 +34,9 @@ export function classify(tags: Record<string, string>): Classification | null {
   if (amenity === 'marketplace') return { category: 'visit', kind: 'marketplace' };
   if (historic && historic !== 'no') return { category: 'visit', kind: 'historic' };
   // Mosques and churches are listed under Essentials so visitors can find a place to pray;
-  // famous ones also carry tourism=attraction and are caught above as sights.
+  // famous ones are sights. Some carry tourism=attraction (caught above); others, like Faisal
+  // Mosque, only have a Wikidata entry or a heritage listing.
+  if (amenity === 'place_of_worship' && (tags.wikidata || tags.heritage)) return { category: 'visit', kind: 'attraction' };
   if (amenity && NEED_AMENITIES.includes(amenity)) return { category: 'need', kind: amenity };
   if (shop === 'mobile_phone' || shop === 'telecommunication') return { category: 'need', kind: 'mobile_shop' };
   if (shop === 'supermarket' || shop === 'convenience') return { category: 'need', kind: shop };
@@ -90,16 +92,26 @@ export function elementPosition(el: OsmElement): LatLng | null {
   return { lat, lng };
 }
 
+/**
+ * In Pakistan most places tagged "hostel" are student or working-women hostels, not lodging for
+ * travellers, so they are only listed when the name says they take guests.
+ */
+export function isTravellerHostel(name: string, tags: Record<string, string>): boolean {
+  return /backpack|guest|inn\b|travel|tourist|lodge|motel|hotel|stay/i.test(name) || tags.backpack === 'yes';
+}
+
 /** Converts one OSM element into a Place, or null if it is unnamed, unplaced or not listable. */
-export function osmToPlace(el: OsmElement, areaLookup: (p: LatLng) => string = (p) => nearestArea(p).name): Place | null {
+export function osmToPlace(el: OsmElement, areaLookup: (p: LatLng) => string = (p) => nearestArea(p)?.name ?? ''): Place | null {
   const tags = el.tags ?? {};
   const cls = classify(tags);
   if (!cls) return null;
   const name = pickName(tags);
   const pos = elementPosition(el);
   if (!name || !pos) return null;
+  if (cls.kind === 'hostel' && !isTravellerHostel(name, tags)) return null;
   // Essentials without a name are still useful (an ATM is an ATM), but we skip them for quality.
-  const area = tags['addr:suburb'] || tags['addr:neighbourhood'] || areaLookup(pos);
+  const area = tags['addr:suburb'] || tags['addr:neighbourhood'] || areaLookup(pos) || undefined;
+  const { city, review } = cityFor(pos, area, tags['addr:city']);
   const estimate = estimatePrice({
     category: cls.category,
     kind: cls.kind,
@@ -117,6 +129,8 @@ export function osmToPlace(el: OsmElement, areaLookup: (p: LatLng) => string = (
     cuisine: tags.cuisine,
     brand: tags.brand,
     area,
+    city,
+    cityReview: review || undefined,
     address: buildAddress(tags),
     phone: cleanPhone(tags.phone || tags['contact:phone']),
     website: safeUrl(tags.website || tags['contact:website']),
@@ -172,6 +186,20 @@ export function buildBboxQuery(b: { south: number; west: number; north: number; 
 }
 
 /** Converts a whole Overpass response, dropping duplicates and unlistable elements. */
+/**
+ * A busy Overpass server still answers "OK", with no places and a note such as "runtime error: Query
+ * timed out". Returns that note when the answer is such a failure, else null.
+ */
+export function overpassProblem(json: unknown): string | null {
+  const j = json as { elements?: unknown[]; remark?: unknown } | null;
+  if (!j || typeof j !== 'object') return 'Empty answer from OpenStreetMap';
+  const remark = typeof j.remark === 'string' ? j.remark : '';
+  const empty = !Array.isArray(j.elements) || j.elements.length === 0;
+  if (empty && /error|timed? ?out|out of memory|rate.?limit|too many/i.test(remark)) return remark.slice(0, 200);
+  if (!Array.isArray(j.elements)) return 'Unexpected answer from OpenStreetMap';
+  return null;
+}
+
 export function parseOverpass(json: unknown, areaLookup?: (p: LatLng) => string): Place[] {
   const elements = (json as { elements?: OsmElement[] } | null)?.elements;
   if (!Array.isArray(elements)) return [];

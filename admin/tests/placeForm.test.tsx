@@ -74,7 +74,7 @@ describe('PlaceForm', () => {
   it('edits only the changed fields of an existing place', async () => {
     const saver = fakeSaver();
     const place = {
-      id: 'osm:node/1', name: 'Kolachi', category: 'eat' as const, kind: 'restaurant', lat: 24.8, lng: 67.06, address: null, area: 'Do Darya', phone: null, website: null,
+      id: 'osm:node/1', name: 'Kolachi', category: 'eat' as const, kind: 'restaurant', lat: 24.8, lng: 67.06, address: null, area: 'Do Darya', city: 'karachi' as const, city_locked: false, city_review: false, phone: null, website: null,
       opening_hours: null, price_min: null, price_max: null, price_band: 4, price_status: 'estimated', price_locked: false, free: false, tips: null,
       is_hidden: false, photo_url: null, rating_avg: null, rating_count: 0, source: 'osm',
     };
@@ -83,5 +83,35 @@ describe('PlaceForm', () => {
     fireEvent.click(screen.getByText('Save changes'));
     await waitFor(() => expect(saver.update).toHaveBeenCalledWith('osm:node/1', { phone: '021111222333' }));
     expect(saver.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('PlaceForm city', () => {
+  it('saves the city automatically, or locked when the admin picks one', async () => {
+    const saver = fakeSaver();
+    render(<PlaceForm place={null} onClose={() => {}} onSaved={() => {}} saver={saver} />);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Pindi Tikka' } });
+    fireEvent.click(screen.getByText('fake map click'));
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'karachi' } });
+    fireEvent.click(screen.getByText('Add place', { selector: 'button' }));
+    await waitFor(() => expect(saver.create).toHaveBeenCalledWith(expect.objectContaining({ city: 'karachi', city_locked: true, city_review: false })));
+  });
+
+  it('offers every listed region for the map before a pin is set', () => {
+    render(<PlaceForm place={null} onClose={() => {}} onSaved={() => {}} saver={fakeSaver()} />);
+    expect(screen.getByLabelText('Open the map on')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Islamabad & Rawalpindi' })).toBeTruthy();
+    fireEvent.click(screen.getByText('fake map click'));
+    expect(screen.queryByLabelText('Open the map on')).toBeNull();
+  });
+
+  it('asks the admin to confirm a border place', () => {
+    const place = {
+      id: 'osm:node/2', name: 'Border Cafe', category: 'eat' as const, kind: 'cafe', lat: 33.6625, lng: 73.0846, address: null, area: 'Faizabad', city: 'rawalpindi' as const,
+      city_locked: false, city_review: true, phone: null, website: null, opening_hours: null, price_min: null, price_max: null, price_band: 1, price_status: 'estimated',
+      price_locked: false, free: false, tips: null, is_hidden: false, photo_url: null, rating_avg: null, rating_count: 0, source: 'osm',
+    };
+    render(<PlaceForm place={place} onClose={() => {}} onSaved={() => {}} saver={fakeSaver()} />);
+    expect(screen.getByText(/near a city border/)).toBeTruthy();
   });
 });

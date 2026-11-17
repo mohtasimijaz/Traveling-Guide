@@ -1,12 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Animated, FlatList, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KARACHI_AREAS, type KarachiArea } from '@/lib/karachi';
 import { bandLabel, BANDS } from '@/lib/price';
-import type { Category, PriceBand } from '@/lib/types';
+import { cityName, defaultArea, getCatalog, inBBox, regionById, regionName, type Area, type Region } from '@/lib/regions';
+import type { Category, CityId, Place, PriceBand, RegionId } from '@/lib/types';
+import { placesService } from '@/services/places';
 import { useApp } from '@/state/AppContext';
 import { categoryStyle, colors, fonts, radius } from '@/theme';
+import { placeWhere } from './PlaceBits';
 import { Chip, PressScale, Txt, useAnimatedValue } from './ui';
 
 export const CATEGORIES: Category[] = ['eat', 'stay', 'visit', 'need'];
@@ -123,20 +125,126 @@ export function Sheet({ visible, onClose, title, children }: { visible: boolean;
   );
 }
 
-export function AreaPicker({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (a: KarachiArea) => void }) {
-  const { t, lang } = useApp();
+type AreaRow = { header: CityId } | { title: string } | { place: Place } | Area;
+
+/** Areas of one region, with a city heading before each city's areas. */
+export function areaRows(region: RegionId | null): AreaRow[] {
+  const r = regionById(region) ?? getCatalog().regions[0];
+  if (r.cities.length === 1) return r.areas;
+  return r.cities.flatMap((city) => [{ header: city }, ...r.areas.filter((a) => a.city === city)]);
+}
+
+/** Places found in one region, never another city's ("Saddar" exists in Karachi and Rawalpindi). */
+export function inRegion(p: Place, region: Region): boolean {
+  return p.city ? region.cities.includes(p.city) : inBBox(p, region.bbox);
+}
+
+const SEARCH_DEBOUNCE_MS = 350;
+const MAX_PLACE_RESULTS = 30;
+
+/**
+ * Areas and places in the selected city that match what the user typed. Places come from the
+ * database (and the live map), so every city added later is searchable straight away.
+ */
+function useRegionSearch(region: Region, query: string) {
+  const q = query.trim();
+  const [found, setFound] = useState<{ key: string; places: Place[] } | null>(null);
+  const key = `${region.id}|${q.toLowerCase()}`;
+  useEffect(() => {
+    if (q.length < 2) return;
+    let alive = true;
+    const id = setTimeout(() => {
+      const start = defaultArea(region.id);
+      placesService
+        .search(q, { lat: start.lat, lng: start.lng })
+        .then((all) => alive && setFound({ key, places: all.filter((p) => inRegion(p, region)).slice(0, MAX_PLACE_RESULTS) }))
+        .catch(() => alive && setFound({ key, places: [] }));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      alive = false;
+      clearTimeout(id);
+    };
+  }, [key, q, region]);
+  const n = q.toLowerCase();
+  const areas = n ? region.areas.filter((a) => a.name.toLowerCase().includes(n) || a.nameUr.includes(q)) : [];
+  const places = found?.key === key ? found.places : [];
+  return { areas, places, searching: q.length >= 2 && found?.key !== key };
+}
+
+export function AreaPicker({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (a: Area) => void }) {
+  const { t, lang, location } = useApp();
+  // The tab the user picked; until then, the region they are in.
+  const [picked, setPicked] = useState<RegionId | null>(null);
+  const [query, setQuery] = useState('');
+  // Outside every listed city, the list opens on the first one.
+  const regionId = picked ?? location.region ?? getCatalog().regions[0].id;
+  const region = regionById(regionId) ?? getCatalog().regions[0];
+  const { areas, places, searching } = useRegionSearch(region, query);
+  const close = () => {
+    setPicked(null);
+    setQuery('');
+    onClose();
+  };
+  const choose = (a: Area) => {
+    onPick(a);
+    close();
+  };
+  const searchingNow = query.trim().length > 0;
+  const rows: AreaRow[] = searchingNow
+    ? [
+        ...(areas.length ? [{ title: t('areasHeading') }, ...areas] : []),
+        ...(places.length ? [{ title: t('placesHeading') }, ...places.map((place) => ({ place }))] : []),
+      ]
+    : areaRows(region.id);
   return (
-    <Sheet visible={visible} onClose={onClose} title={t('chooseArea')}>
+    <Sheet visible={visible} onClose={close} title={t('chooseArea')}>
+      {/* One tab per region from the city list; scrolls sideways as cities are added. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.regionTabs} style={{ flexGrow: 0 }} accessibilityRole="tablist">
+        {getCatalog().regions.map((r) => (
+          <Chip key={r.id} label={regionName(r.id, lang)} selected={region.id === r.id} onPress={() => setPicked(r.id)} testID={`region-${r.id}`} />
+        ))}
+      </ScrollView>
+      <SearchField
+        value={query}
+        onChangeText={setQuery}
+        placeholder={t('searchInRegion', { region: regionName(region.id, lang) })}
+      />
+      {query.trim().length >= 2 && !rows.length ? (
+        <Txt size={14} color={colors.muted} style={{ paddingHorizontal: 6 }} testID="area-search-status">
+          {searching ? t('searching') : t('noPlaceInRegion', { region: regionName(region.id, lang) })}
+        </Txt>
+      ) : null}
       <FlatList
-        data={KARACHI_AREAS}
-        keyExtractor={(a) => a.name}
+        data={rows}
+        keyExtractor={(a) => ('header' in a ? `h-${a.header}` : 'title' in a ? `t-${a.title}` : 'place' in a ? `p-${a.place.id}` : `${a.city}-${a.name}`)}
         style={{ maxHeight: 420 }}
-        renderItem={({ item }) => (
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={50}
+        renderItem={({ item }) =>
+          'header' in item || 'title' in item ? (
+            <Txt w="extrabold" size={12} color={colors.muted} style={styles.cityHeader}>
+              {('header' in item ? cityName(item.header, lang) : item.title).toUpperCase()}
+            </Txt>
+          ) : 'place' in item ? (
+            <Pressable
+              onPress={() => choose({ name: item.place.name, nameUr: item.place.name, lat: item.place.lat, lng: item.place.lng, city: item.place.city ?? region.cities[0] })}
+              accessibilityRole="button"
+              testID={`place-${item.place.id}`}
+              style={({ pressed }) => [styles.areaRow, pressed && { backgroundColor: colors.sand }]}
+            >
+              <Ionicons name={categoryStyle[item.place.category].icon as keyof typeof Ionicons.glyphMap} size={18} color={colors.sea} />
+              <View style={{ flex: 1 }}>
+                <Txt w="semibold" size={15} numberOfLines={1}>
+                  {item.place.name}
+                </Txt>
+                <Txt size={12} color={colors.muted} numberOfLines={1}>
+                  {placeWhere(item.place, lang) || cityName(item.place.city, lang)}
+                </Txt>
+              </View>
+            </Pressable>
+          ) : (
           <Pressable
-            onPress={() => {
-              onPick(item);
-              onClose();
-            }}
+            onPress={() => choose(item)}
             accessibilityRole="button"
             testID={`area-${item.name}`}
             style={({ pressed }) => [styles.areaRow, pressed && { backgroundColor: colors.sand }]}
@@ -146,7 +254,8 @@ export function AreaPicker({ visible, onClose, onPick }: { visible: boolean; onC
               {lang === 'ur' ? item.nameUr : item.name}
             </Txt>
           </Pressable>
-        )}
+          )
+        }
       />
     </Sheet>
   );
@@ -188,5 +297,7 @@ const styles = StyleSheet.create({
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: colors.sand, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10, gap: 14 },
   handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#DCD5C8' },
   sheetHeader: { flexDirection: 'row', alignItems: 'center' },
+  regionTabs: { flexDirection: 'row', gap: 8 },
+  cityHeader: { letterSpacing: 1, paddingTop: 14, paddingBottom: 4, paddingHorizontal: 6 },
   areaRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 6, borderBottomWidth: 1, borderBottomColor: colors.line },
 });

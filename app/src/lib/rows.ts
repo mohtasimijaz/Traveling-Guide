@@ -1,4 +1,4 @@
-import type { Category, KarachiEvent, Place, PriceBand, PriceStatus } from './types';
+import type { Category, CityId, KarachiEvent, Place, PriceBand, PriceStatus } from './types';
 
 /** A row of the `places` table as Supabase returns it. */
 export interface PlaceRow {
@@ -9,6 +9,7 @@ export interface PlaceRow {
   cuisine?: string | null;
   brand?: string | null;
   area?: string | null;
+  city?: string | null;
   address?: string | null;
   phone?: string | null;
   website?: string | null;
@@ -31,6 +32,8 @@ export interface PlaceRow {
 }
 
 const CATEGORIES: Category[] = ['eat', 'stay', 'visit', 'need'];
+/** City ids come from the cities list, so any well-formed id is accepted ("lahore", "dera-ghazi-khan"). */
+const CITY_ID = /^[a-z][a-z0-9_-]{1,40}$/;
 const STATUSES: PriceStatus[] = ['confirmed', 'estimated', 'unknown'];
 const opt = <T>(v: T | null | undefined): T | undefined => (v === null || v === undefined || v === '' ? undefined : v);
 
@@ -48,6 +51,7 @@ export function rowToPlace(r: PlaceRow): Place | null {
     cuisine: opt(r.cuisine),
     brand: opt(r.brand),
     area: opt(r.area),
+    city: typeof r.city === 'string' && CITY_ID.test(r.city) ? (r.city as CityId) : undefined,
     address: opt(r.address),
     phone: opt(r.phone),
     website: opt(r.website),
@@ -80,6 +84,8 @@ export function placeToImportRow(p: Place) {
     cuisine: p.cuisine ?? null,
     brand: p.brand ?? null,
     area: p.area ?? null,
+    city: p.city ?? null,
+    city_review: p.cityReview ?? false,
     address: p.address ?? null,
     phone: p.phone ?? null,
     website: p.website ?? null,

@@ -1,5 +1,5 @@
 import { boundingBox, estimateMinutes, formatDistance, formatMinutes, haversineM, isValidLatLng, suggestedMode } from '@/lib/geo';
-import { DEFAULT_LOCATION, findArea, isInKarachi, KARACHI_AREAS, localAreaName, nearestArea } from '@/lib/karachi';
+import { DEFAULT_LOCATION, findArea, isInKarachi, KARACHI_AREAS, localAreaName, nearestArea } from '@/lib/regions';
 
 const SADDAR = { lat: 24.8607, lng: 67.0292 };
 const CLIFTON = { lat: 24.8138, lng: 67.03 };
@@ -106,7 +106,7 @@ describe('Karachi areas', () => {
     expect(findArea('  DHA ')?.name).toBe('DHA');
     expect(findArea('Lahore')).toBeUndefined();
     expect(findArea(undefined)).toBeUndefined();
-    expect(nearestArea({ lat: 24.9008, lng: 67.1681 }).name).toBe('Jinnah Airport');
+    expect(nearestArea({ lat: 24.9008, lng: 67.1681 })?.name).toBe('Jinnah Airport');
     expect(DEFAULT_LOCATION.name).toBe('Saddar');
   });
   it('translates known area names to Urdu', () => {

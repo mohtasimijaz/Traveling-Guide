@@ -9,6 +9,8 @@ export interface MapHandle {
   select: (id: string | null) => void;
   center: (p: LatLng, zoom?: number) => void;
   setUser: (p: LatLng | null) => void;
+  /** Pixels at the bottom of the map hidden behind a card; centring keeps pins above it. */
+  setBottomInset: (px: number) => void;
 }
 
 export interface MapViewProps {
@@ -42,6 +44,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(prop
     select: (id) => send({ type: 'select', id }),
     center: (p, zoom) => send({ type: 'center', lat: p.lat, lng: p.lng, zoom }),
     setUser: (p) => send({ type: 'user', user: p }),
+    setBottomInset: (px) => send({ type: 'inset', bottom: px }),
   }));
 
   const onMessage = (e: { nativeEvent: { data: string } }) => {

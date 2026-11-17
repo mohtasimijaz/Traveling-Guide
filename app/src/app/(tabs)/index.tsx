@@ -9,24 +9,23 @@ import { Banner, Button, FadeIn, PressScale, PulseDot, SectionTitle, Skeleton, T
 import { useNearby } from '@/hooks/useNearby';
 import { applyFilters, sortPlaces } from '@/lib/filters';
 import { greetingKey, type StringKey } from '@/lib/i18n';
-import { localAreaName } from '@/lib/karachi';
+import { cityName, localAreaName, NEARBY_COLLECTIONS, regionById, regionName } from '@/lib/regions';
 import type { Category, PriceBand } from '@/lib/types';
 import { useApp } from '@/state/AppContext';
 import { colors, radius } from '@/theme';
 
-const COLLECTIONS: { key: string; title: StringKey; sub: StringKey; query: string; category: Category; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: 'food', title: 'collection_food_streets', sub: 'collection_food_streets_sub', query: 'food street', category: 'eat', icon: 'restaurant' },
-  { key: 'beach', title: 'collection_beaches', sub: 'collection_beaches_sub', query: 'beach', category: 'visit', icon: 'sunny' },
-  { key: 'heritage', title: 'collection_heritage', sub: 'collection_heritage_sub', query: 'heritage', category: 'visit', icon: 'business' },
-  { key: 'malls', title: 'collection_malls', sub: 'collection_malls_sub', query: 'mall', category: 'visit', icon: 'bag-handle' },
-];
 
 const NEAR_RADIUS = 3000;
 
 export default function Home() {
   const insets = useSafeAreaInsets();
   const { t, lang, location, chooseArea, enableLocation, track } = useApp();
-  const areaName = localAreaName(location.label, lang);
+  // Listed city name, or the map's name for a city we haven't added yet.
+  const city = cityName(location.city, lang) || location.cityLabel || '';
+  const areaName = localAreaName(location.label, lang, location.region) || city || t('yourLocation');
+  const placeName = regionName(location.region, lang) || city || areaName;
+  const region = regionById(location.region);
+  const collections = region?.collections.length ? region.collections : NEARBY_COLLECTIONS;
   const [category, setCategory] = useState<Category>('eat');
   const [budget, setBudget] = useState<PriceBand | undefined>();
   const [areaOpen, setAreaOpen] = useState(false);
@@ -55,22 +54,22 @@ export default function Home() {
             </Txt>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <Txt w="bold" size={15} numberOfLines={1} testID="location-label">
-                {lang === 'ur' ? `${areaName}، کراچی` : `${areaName}, Karachi`}
+                {!city || areaName.toLowerCase() === city.toLowerCase() ? areaName : lang === 'ur' ? `${areaName}، ${city}` : `${areaName}, ${city}`}
               </Txt>
               <Ionicons name="chevron-down" size={16} color={colors.ink} />
             </View>
           </View>
         </PressScale>
-        <PressScale onPress={() => router.push('/events')} accessibilityRole="button" accessibilityLabel={t('eventsTitle')} style={styles.eventsBtn} testID="events-button">
+        <PressScale onPress={() => router.push('/events')} accessibilityRole="button" accessibilityLabel={t('eventsTitle', { city: placeName })} style={styles.eventsBtn} testID="events-button">
           <Ionicons name="calendar-outline" size={20} color={colors.sand} />
         </PressScale>
       </FadeIn>
 
-      {location.source === 'outside' ? (
-        // GPS works but the phone is in another city (e.g. a tester in Rawalpindi): GPS can't help, so offer the area list.
-        <PressScale onPress={() => setAreaOpen(true)} accessibilityRole="button" testID="location-banner">
-          <Banner text={`${t('outsideKarachi', { area: areaName })} ${t('changeArea')} →`} />
-        </PressScale>
+      {location.source === 'gps' && !location.region ? (
+        // A city we haven't added yet: places still come, live from OpenStreetMap, around the real position.
+        <View testID="city-coming-soon">
+          <Banner text={t('cityComingSoon', { city: city || areaName })} />
+        </View>
       ) : location.source !== 'gps' ? (
         <PressScale onPress={() => void enableLocation()} accessibilityRole="button" testID="location-banner">
           <Banner
@@ -97,6 +96,23 @@ export default function Home() {
           <View style={styles.searchBtn}>
             <Ionicons name="options-outline" size={18} color={colors.white} />
           </View>
+        </PressScale>
+      </FadeIn>
+
+      <FadeIn delay={150}>
+        <PressScale onPress={() => router.push('/planner')} accessibilityRole="button" accessibilityLabel={t('planMyDay')} style={styles.planCard} testID="plan-day-card">
+          <View style={styles.planIcon}>
+            <Ionicons name="sparkles" size={22} color={colors.ink} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt w="extrabold" size={16} color={colors.ink}>
+              {t('planMyDay')}
+            </Txt>
+            <Txt size={13} color="#5B3A2E">
+              {t('planMyDaySub')}
+            </Txt>
+          </View>
+          <Ionicons name="arrow-forward" size={20} color={colors.ink} />
         </PressScale>
       </FadeIn>
 
@@ -164,12 +180,12 @@ export default function Home() {
 
       <FadeIn delay={360} style={{ gap: 12 }}>
         <SectionTitle title={t('collections')} />
-        {COLLECTIONS.map((c, i) => (
+        {collections.map((c, i) => (
           <PressScale
             key={c.key}
             onPress={() => router.push({ pathname: '/search', params: { q: c.query, category: c.category, radius: '25000' } })}
             accessibilityRole="button"
-            accessibilityLabel={t(c.title)}
+            accessibilityLabel={lang === 'ur' ? c.titleUr : c.title}
             testID={`collection-${c.key}`}
             style={[styles.collection, i % 2 === 1 && { backgroundColor: colors.sea }]}
           >
@@ -179,13 +195,13 @@ export default function Home() {
                 {t('collections').toUpperCase()}
               </Txt>
               <Txt w="extrabold" size={17} color={colors.sand}>
-                {t(c.title)}
+                {lang === 'ur' ? c.titleUr : c.title}
               </Txt>
               <Txt size={13} color={colors.mutedOnDark}>
-                {t(c.sub)}
+                {lang === 'ur' ? c.subUr : c.sub}
               </Txt>
             </View>
-            <Ionicons name={c.icon} size={26} color={colors.sand} />
+            <Ionicons name={c.icon as keyof typeof Ionicons.glyphMap} size={26} color={colors.sand} />
           </PressScale>
         ))}
       </FadeIn>
@@ -201,6 +217,8 @@ const styles = StyleSheet.create({
   eventsBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   search: { height: 56, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: '#E6DFD3', flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 18, paddingRight: 7 },
   searchBtn: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.sea, alignItems: 'center', justifyContent: 'center' },
+  planCard: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: '#FFD9C9', borderRadius: 20, padding: 16 },
+  planIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.coral, alignItems: 'center', justifyContent: 'center' },
   inlineError: { backgroundColor: colors.white, borderRadius: radius.lg, padding: 18, gap: 8, borderWidth: 1, borderColor: colors.line },
   collection: { backgroundColor: colors.ink, borderRadius: 24, padding: 20, flexDirection: 'row', alignItems: 'center', gap: 16, overflow: 'hidden' },
   collectionSun: { position: 'absolute', right: -30, top: -30, width: 110, height: 110, borderRadius: 55, backgroundColor: colors.coral, opacity: 0.85 },

@@ -84,6 +84,7 @@ export function priceLabel(p: Pick<Place, 'free' | 'priceMin' | 'priceMax' | 'pr
  */
 const CHAIN_BANDS: [RegExp, PriceBand][] = [
   [/student biryani/, 1],
+  [/savou?r foods?/, 1],
   [/dunkin/, 1],
   [/kfc|kentucky/, 2],
   [/mcdonald/, 2],
@@ -113,7 +114,7 @@ const PRICEY_CUISINES = ['italian', 'steak_house', 'steak', 'japanese', 'sushi',
 const CHEAP_NAME = /\b(dhaba|chai|tea|hotel|biryani|paratha|naan|halwa|puri|bun kabab|chaat|haleem|nihari|tikka|degi)\b/;
 const PRICEY_NAME = /\b(grill|steak|lounge|bistro|fine dining|brasserie|sushi|rooftop)\b/;
 /** Areas where the same type of place usually costs more. */
-const PRICEY_AREAS = ['dha', 'clifton', 'boat basin', 'sea view', 'bahria town karachi', 'zamzama', 'khayaban'];
+const PRICEY_AREAS = ['dha', 'clifton', 'boat basin', 'sea view', 'bahria town karachi', 'zamzama', 'khayaban', 'f-6', 'f-7', 'e-7', 'blue area', 'kohsar', 'centaurus', 'bahria'];
 
 export interface EstimateInput {
   category: Category;

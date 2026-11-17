@@ -21,7 +21,7 @@ describe('buildMapHtml', () => {
   });
   it('embeds evil labels safely and builds markers with textContent', () => {
     expect(html.match(/<\/script>/g)?.length).toBe(1); // only the page's own closing tag
-    expect(html).toContain('el.textContent');
+    expect(html).toContain('pin.textContent');
     expect(html).not.toContain('innerHTML');
   });
   it('only accepts hex colours for pins', () => {

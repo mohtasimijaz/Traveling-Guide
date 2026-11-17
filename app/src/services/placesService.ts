@@ -2,12 +2,17 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { dedupePlaces } from '@/lib/filters';
 import { haversineM } from '@/lib/geo';
 import { fetchJson as defaultFetchJson, hedged, type FetchJsonOptions } from '@/lib/http';
-import { buildAroundQuery, parseOverpass } from '@/lib/osm';
+import { buildAroundQuery, overpassProblem, parseOverpass } from '@/lib/osm';
 import { photonSearchUrl, photonToPlaces } from '@/lib/photon';
 import { rowToPlace, type PlaceRow } from '@/lib/rows';
+import { mergeGoogle } from '@/lib/google';
 import { matchScore, queryIntent } from '@/lib/search';
 import type { KeyValueStorage } from '@/lib/tracking';
 import type { Category, LatLng, Place, PriceBand } from '@/lib/types';
+import type { GoogleSource } from './googlePlaces';
+
+/** Search stays within the user's region: 80 km covers Islamabad, Rawalpindi or all of Karachi. */
+export const SEARCH_MAX_M = 80_000;
 
 export interface NearbyParams {
   center: LatLng;
@@ -26,6 +31,12 @@ export interface PlacesDeps {
   now?: () => number;
   /** How long to wait for one OpenStreetMap mirror before also asking the next. */
   hedgeMs?: number;
+  /** Pause before the second database try (tests set 0). */
+  retryDelayMs?: number;
+  /** How long one database try may take (tests set it short). */
+  dbTimeoutMs?: number;
+  /** Google Places through the server function; asked only where our own data is thin. */
+  google?: GoogleSource;
 }
 
 export interface NearbyResult {
@@ -35,6 +46,32 @@ export interface NearbyResult {
 }
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
+/** Google is asked when fewer than this many of our own places lie within GOOGLE_NEAR_M of the user. */
+const GOOGLE_FILL_BELOW = 8;
+const GOOGLE_NEAR_M = 1000;
+/** …or when a name search finds fewer than this many matches. */
+const GOOGLE_SEARCH_BELOW = 5;
+const DB_ATTEMPTS = 2;
+/** Long enough for a slow mobile connection, short enough not to leave people staring at a spinner. */
+const DB_TIMEOUT_MS = 15000;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error('timed out')), ms);
+    p.then(
+      (v) => {
+        clearTimeout(id);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(id);
+        reject(e);
+      }
+    );
+  });
+}
 const PERSIST_PREFIX = 'kg.places.';
 const MAX_PERSISTED_KEYS = 12;
 
@@ -44,7 +81,7 @@ interface CacheEntry {
 }
 
 /**
- * Finds places. Uses the Karachi Guide database when it is connected and falls back to live
+ * Finds places. Uses the Travelling Guide database when it is connected and falls back to live
  * OpenStreetMap data (Overpass) when it isn't, fails, or has nothing for the area yet.
  */
 export class PlacesService {
@@ -94,9 +131,14 @@ export class PlacesService {
     }
     try {
       const places = await request;
-      this.memory.set(key, { at: this.now(), places });
-      this.remember(places);
-      void this.persist(key, places);
+      // An empty answer is never kept: on a weak connection it is usually a failed lookup, and
+      // keeping it would show "nothing here" for 10 minutes after the connection recovers.
+      if (places.length) {
+        this.memory.set(key, { at: this.now(), places });
+        this.remember(places);
+        // Google results are never kept on the phone (Google's terms); only our own places are.
+        void this.persist(key, places.filter((p) => p.source !== 'google'));
+      }
       return { places, fromCache: false };
     } catch (e) {
       const saved = hit?.places ?? (await this.loadPersisted(key));
@@ -108,24 +150,56 @@ export class PlacesService {
     }
   }
 
+  /**
+   * Our own places (database, else live OpenStreetMap), topped up from Google where they are thin
+   * close to the user. If our sources fail but Google answers, Google's places are shown.
+   */
   private async loadNearby(params: NearbyParams): Promise<Place[]> {
+    let own: Place[] = [];
+    let failure: unknown = null;
+    try {
+      own = await this.loadOwn(params);
+    } catch (e) {
+      failure = e;
+    }
+    const google = this.deps.google;
+    const close = own.filter((p) => haversineM(params.center, p) <= Math.min(params.radiusM, GOOGLE_NEAR_M)).length;
+    if (google && close < GOOGLE_FILL_BELOW && !params.signal?.aborted) {
+      const extra = await google.nearby(params.center, params.radiusM, params.category).catch(() => [] as Place[]);
+      if (failure && !extra.length) throw failure;
+      return mergeGoogle(own, extra);
+    }
+    if (failure) throw failure;
+    return own;
+  }
+
+  private async loadOwn(params: NearbyParams): Promise<Place[]> {
     const sb = this.deps.getSupabase?.();
     if (sb) {
-      try {
-        const { data, error } = await sb.rpc('nearby_places', {
-          p_lat: params.center.lat,
-          p_lng: params.center.lng,
-          p_radius_m: Math.round(params.radiusM),
-          p_category: params.category ?? null,
-          p_max_band: params.maxBand ?? null,
-          p_limit: 300,
-        });
-        if (error) throw error;
-        const places = ((data ?? []) as PlaceRow[]).map(rowToPlace).filter((p): p is Place => !!p);
-        if (places.length) return places;
-        // An empty database for this area (e.g. before the import ran) falls through to live data.
-      } catch {
-        // Database unavailable: live data keeps the app useful.
+      // Two tries: the database answer is small, so on a weak mobile connection a second try is far
+      // likelier to work than the much bigger live-map download.
+      for (let attempt = 0; attempt < DB_ATTEMPTS; attempt++) {
+        try {
+          const call = Promise.resolve(
+            sb.rpc('nearby_places', {
+              p_lat: params.center.lat,
+              p_lng: params.center.lng,
+              p_radius_m: Math.round(params.radiusM),
+              p_category: params.category ?? null,
+              p_max_band: params.maxBand ?? null,
+              p_limit: 300,
+            })
+          );
+          const { data, error } = await withTimeout(call, this.deps.dbTimeoutMs ?? DB_TIMEOUT_MS);
+          if (error) throw error;
+          const places = ((data ?? []) as PlaceRow[]).map(rowToPlace).filter((p): p is Place => !!p);
+          if (places.length) return places;
+          // An empty database for this area (a city not added yet) falls through to live data.
+          break;
+        } catch {
+          if (params.signal?.aborted) throw new Error('aborted');
+          if (attempt < DB_ATTEMPTS - 1) await sleep(this.deps.retryDelayMs ?? 800);
+        }
       }
     }
     return this.overpassNearby(params);
@@ -147,6 +221,11 @@ export class PlacesService {
         // Other mirrors act as the retry.
         retries: 0,
         signal: taskSignal,
+      }).then((json) => {
+        // A busy server answers "OK" with no places and a note; that is a failure, not an empty area.
+        const problem = overpassProblem(json);
+        if (problem) throw new Error(problem);
+        return json;
       })
     );
     return hedged(tasks, this.deps.hedgeMs ?? 6000, signal).catch((e) => {
@@ -183,12 +262,22 @@ export class PlacesService {
     const remote = (await Promise.all(tasks)).flat();
     // Database and already-loaded places carry richer data, so they go first and win the dedupe.
     const merged = dedupePlaces([...remote.filter((p) => p.source === 'supabase'), ...local, ...remote.filter((p) => p.source !== 'supabase')]);
-    this.remember(merged);
-    return merged
-      .map((p) => ({ p, s: matchScore(p, q, intent), d: haversineM(center, p) }))
-      .filter((x) => x.s > 0 || x.p.source === 'photon')
-      .sort((a, b) => b.s - a.s || a.d - b.d)
-      .map((x) => x.p);
+    const rank = (list: Place[]) =>
+      list
+        .map((p) => ({ p, s: matchScore(p, q, intent), d: haversineM(center, p) }))
+        // Same-name places in another city ("Saddar" in Karachi) are not what someone nearby means.
+        .filter((x) => x.d <= SEARCH_MAX_M && (x.s > 0 || x.p.source === 'photon' || x.p.source === 'google'))
+        .sort((a, b) => b.s - a.s || a.d - b.d)
+        .map((x) => x.p);
+    let results = rank(merged);
+    // Few matches of our own: ask Google too, and add only places we don't already have.
+    const google = this.deps.google;
+    if (google && results.length < GOOGLE_SEARCH_BELOW && !signal?.aborted) {
+      const extra = await google.search(q, center).catch(() => [] as Place[]);
+      if (extra.length) results = rank(mergeGoogle(results, extra));
+    }
+    this.remember(results.length ? [...merged, ...results] : merged);
+    return results;
   }
 
   async byId(id: string): Promise<Place | null> {

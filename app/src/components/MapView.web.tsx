@@ -30,6 +30,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(prop
     select: (id) => send({ type: 'select', id }),
     center: (p, zoom) => send({ type: 'center', lat: p.lat, lng: p.lng, zoom }),
     setUser: (p) => send({ type: 'user', user: p }),
+    setBottomInset: (px) => send({ type: 'inset', bottom: px }),
   }));
 
   useEffect(() => {

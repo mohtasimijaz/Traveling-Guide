@@ -228,7 +228,7 @@ export default function Welcome() {
                 finish();
               }}
             />
-            <Button label={t('pickArea')} variant="outline" style={{ borderColor: '#2A4A5A' }} onPress={() => setAreaOpen(true)} testID="pick-area" />
+            <Button label={t('pickArea')} variant="outlineLight" style={{ borderColor: '#2A4A5A' }} onPress={() => setAreaOpen(true)} testID="pick-area" />
             <AreaPicker
               visible={areaOpen}
               onClose={() => setAreaOpen(false)}

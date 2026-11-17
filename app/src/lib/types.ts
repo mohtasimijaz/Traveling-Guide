@@ -1,5 +1,11 @@
 export type Category = 'eat' | 'stay' | 'visit' | 'need';
 
+/** A group of neighbouring cities from the cities list (e.g. "karachi", "twin" for Islamabad & Rawalpindi). */
+export type RegionId = string;
+
+/** A city id from the cities list ("karachi", "lahore"…). A label only; never used to hide places. */
+export type CityId = string;
+
 /** 1 = under Rs 1,000, 2 = Rs 1,000–2,500, 3 = Rs 2,500–5,000, 4 = Rs 5,000+ (per person). */
 export type PriceBand = 1 | 2 | 3 | 4;
 
@@ -21,6 +27,9 @@ export interface Place extends LatLng {
   cuisine?: string;
   brand?: string;
   area?: string;
+  city?: CityId;
+  /** Set by the importer when the city label needs an admin to check it (border places). */
+  cityReview?: boolean;
   address?: string;
   phone?: string;
   website?: string;
@@ -39,7 +48,9 @@ export interface Place extends LatLng {
   tips?: string;
   ratingAvg?: number;
   ratingCount?: number;
-  source: 'osm' | 'photon' | 'user' | 'supabase';
+  /** Google Places id, for places that came from Google (never stored; see lib/google.ts). */
+  googleId?: string;
+  source: 'osm' | 'photon' | 'user' | 'supabase' | 'google';
 }
 
 export interface PlaceWithDistance extends Place {

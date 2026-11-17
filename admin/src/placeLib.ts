@@ -2,6 +2,22 @@
 // code as the app (app/src/lib) so what the admin saves is exactly what the app can read.
 import { parseOpeningHours } from '../../app/src/lib/openingHours';
 import { cleanPhone, safeUrl } from '../../app/src/lib/osm';
+import { cityFor, cityName, defaultArea, getCatalog } from '../../app/src/lib/regions';
+import type { CityId } from '../../app/src/lib/types';
+
+export type { CityId };
+
+// Cities come from the database's cities list (loaded at sign-in, see App.tsx), so a city added
+// with the import script appears here too.
+
+/** [id, name] for every listed city, in list order. */
+export const cityOptions = (): [CityId, string][] => getCatalog().cities.map((c) => [c.id, c.name]);
+
+/** A city's name; unlisted ids are shown readably. */
+export const cityLabel = (id: CityId) => cityName(id, 'en');
+
+/** [id, name, where the map opens] for every listed region. */
+export const regionStarts = () => getCatalog().regions.map((r) => { const a = defaultArea(r.id); return { id: r.id, name: r.name, center: { lat: a.lat, lng: a.lng } }; });
 
 export type Category = 'eat' | 'stay' | 'visit' | 'need';
 
@@ -49,8 +65,8 @@ export interface LatLng {
   lng: number;
 }
 
-/** Same generous box as the app (app/src/lib/karachi.ts) and the database's submission check. */
-export const inKarachi = (p: LatLng) => p.lat >= 24.7 && p.lat <= 25.3 && p.lng >= 66.65 && p.lng <= 67.65;
+/** Anywhere in Pakistan (the same box the database checks for suggested places). */
+export const inPakistan = (p: LatLng) => p.lat >= 23.5 && p.lat <= 37.2 && p.lng >= 60.8 && p.lng <= 77.9;
 
 /**
  * Reads a location typed or pasted by the admin: "24.86, 67.03", "24.86 67.03", or a Google Maps
@@ -137,6 +153,8 @@ export interface PlaceDraft {
   lng: number | null;
   address: string;
   area: string;
+  /** '' = work it out from the location (official boundary + area name). */
+  city: '' | CityId;
   phone: string;
   website: string;
   hoursMode: 'unknown' | 'week' | 'raw';
@@ -158,6 +176,7 @@ export const emptyDraft = (): PlaceDraft => ({
   lng: null,
   address: '',
   area: '',
+  city: '',
   phone: '',
   website: '',
   hoursMode: 'unknown',
@@ -181,6 +200,10 @@ export interface PlaceRowOut {
   lng: number;
   address: string | null;
   area: string | null;
+  city: CityId | null;
+  /** True when the admin picked the city, so the importer keeps it. */
+  city_locked: boolean;
+  city_review: boolean;
   phone: string | null;
   website: string | null;
   opening_hours: string | null;
@@ -201,7 +224,7 @@ export function buildPlaceRow(d: PlaceDraft): { row?: PlaceRowOut; errors: Recor
   if (name.length < 2 || name.length > 120) errors.name = 'Enter a name (2–120 characters)';
   if (!KINDS[d.category]?.some(([k]) => k === d.kind)) errors.kind = 'Pick a type';
   if (d.lat == null || d.lng == null) errors.location = 'Set the location: click the map or paste coordinates';
-  else if (!inKarachi({ lat: d.lat, lng: d.lng })) errors.location = 'The location must be in Karachi';
+  else if (!inPakistan({ lat: d.lat, lng: d.lng })) errors.location = 'The location must be in Pakistan';
 
   let phone: string | null = null;
   if (d.phone.trim()) {
@@ -242,6 +265,7 @@ export function buildPlaceRow(d: PlaceDraft): { row?: PlaceRowOut; errors: Recor
 
   if (Object.keys(errors).length) return { errors };
   const hasPrice = priceMin !== null || band !== null || d.free;
+  const auto = cityFor({ lat: d.lat!, lng: d.lng! }, d.area.trim() || undefined);
   return {
     errors,
     row: {
@@ -252,6 +276,9 @@ export function buildPlaceRow(d: PlaceDraft): { row?: PlaceRowOut; errors: Recor
       lng: Number(d.lng!.toFixed(7)),
       address: d.address.trim() || null,
       area: d.area.trim() || null,
+      city: d.city || auto.city || null,
+      city_locked: !!d.city,
+      city_review: d.city ? false : auto.review,
       phone,
       website,
       opening_hours: opening,
@@ -276,6 +303,9 @@ export interface DbPlace {
   lng: number;
   address: string | null;
   area: string | null;
+  city: CityId | null;
+  city_locked: boolean;
+  city_review: boolean;
   phone: string | null;
   website: string | null;
   opening_hours: string | null;
@@ -305,6 +335,7 @@ export function draftFromPlace(p: DbPlace): PlaceDraft {
     lng: p.lng,
     address: p.address ?? '',
     area: p.area ?? '',
+    city: p.city_locked && p.city ? p.city : '',
     phone: p.phone ?? '',
     website: p.website ?? '',
     hoursMode: !p.opening_hours ? 'unknown' : week ? 'week' : 'raw',

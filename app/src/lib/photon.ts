@@ -1,6 +1,6 @@
-import { classify } from './osm';
+import { classify, isTravellerHostel } from './osm';
 import { estimatePrice } from './price';
-import { isInKarachi, KARACHI_BBOX, nearestArea } from './karachi';
+import { cityFor, nearestArea, type BBox } from './regions';
 import type { LatLng, Place } from './types';
 
 /** One GeoJSON feature from the Photon search API (https://photon.komoot.io). */
@@ -23,8 +23,15 @@ export interface PhotonFeature {
 
 const OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
 
-export function photonSearchUrl(base: string, query: string, near: LatLng, limit = 20): string {
-  const bbox = `${KARACHI_BBOX.west},${KARACHI_BBOX.south},${KARACHI_BBOX.east},${KARACHI_BBOX.north}`;
+/** Area names in Urdu script can't be matched to our area list, so the nearest listed area is used instead. */
+const latin = (s: string | undefined) => (s && !/[\u0600-\u06FF]/.test(s) ? s : undefined);
+
+/** About 65 km around a point: the user's surroundings, wherever they are. */
+export const aroundBox = (p: LatLng, deg = 0.6): BBox => ({ south: p.lat - deg, west: p.lng - deg, north: p.lat + deg, east: p.lng + deg });
+
+/** Search URL limited to the user's surroundings, in any city. */
+export function photonSearchUrl(base: string, query: string, near: LatLng, limit = 20, box: BBox = aroundBox(near)): string {
+  const bbox = [box.west, box.south, box.east, box.north].map((n) => +n.toFixed(4)).join(',');
   const q = encodeURIComponent(query.trim().slice(0, 100));
   return `${base}/api/?q=${q}&lat=${near.lat.toFixed(5)}&lon=${near.lng.toFixed(5)}&limit=${limit}&bbox=${bbox}`;
 }
@@ -44,13 +51,15 @@ export function photonToPlaces(json: unknown): Place[] {
     const coords = f?.geometry?.coordinates;
     if (!props?.name || !props.osm_key || !props.osm_value || !props.osm_type || !props.osm_id || !Array.isArray(coords)) continue;
     const [lng, lat] = coords;
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !isInKarachi({ lat, lng })) continue;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
     const cls = classify({ [props.osm_key]: props.osm_value });
     if (!cls) continue;
+    if (cls.kind === 'hostel' && !isTravellerHostel(props.name, {})) continue;
     const id = `osm:${OSM_TYPES[props.osm_type]}/${props.osm_id}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    const area = props.district || props.locality || nearestArea({ lat, lng }).name;
+    const area = latin(props.district) || latin(props.locality) || nearestArea({ lat, lng })?.name || latin(props.city);
+    const { city } = cityFor({ lat, lng }, area, props.city);
     const address = [props.housenumber, props.street, props.district].filter(Boolean).join(', ') || undefined;
     out.push({
       id,
@@ -58,6 +67,7 @@ export function photonToPlaces(json: unknown): Place[] {
       category: cls.category,
       kind: cls.kind,
       area,
+      city,
       address,
       lat,
       lng,
@@ -72,5 +82,11 @@ export function photonToPlaces(json: unknown): Place[] {
 export function photonAreaLabel(json: unknown): string | null {
   const props = (json as { features?: PhotonFeature[] } | null)?.features?.[0]?.properties;
   if (!props) return null;
-  return props.district || props.locality || props.name || null;
+  return latin(props.district) || latin(props.locality) || props.name || null;
+}
+
+/** The city name in a Photon reverse-geocode response ("Lahore"), for cities we haven't listed yet. */
+export function photonCityName(json: unknown): string | null {
+  const props = (json as { features?: PhotonFeature[] } | null)?.features?.[0]?.properties;
+  return latin(props?.city) || null;
 }

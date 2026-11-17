@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatWhen, sb } from '../lib';
+import { cityFor } from '../../../app/src/lib/regions';
 
 interface PriceReport { id: number; place_id: string; amount: number; created_at: string; places: { name: string; category: string } | null }
 interface Photo { id: number; place_id: string; storage_path: string; created_at: string; places: { name: string } | null }
@@ -51,7 +52,8 @@ export function Review({ onChange }: { onChange: () => void }) {
 
   const approveSubmission = (s: Submission) =>
     act(async () => {
-      const ins = await sb().from('places').insert({ id: `user:${s.id}`, name: s.name, category: s.category, kind: 'place', lat: s.lat, lng: s.lng, tips: s.notes, source: 'user', price_status: 'unknown' });
+      const { city, review } = cityFor({ lat: s.lat, lng: s.lng });
+      const ins = await sb().from('places').insert({ id: `user:${s.id}`, name: s.name, category: s.category, kind: 'place', lat: s.lat, lng: s.lng, city, city_review: review, tips: s.notes, source: 'user', price_status: 'unknown' });
       if (ins.error) return ins;
       return sb().from('place_submissions').update({ status: 'approved' }).eq('id', s.id);
     }, `${s.name} added to the app`);
@@ -105,7 +107,7 @@ export function Review({ onChange }: { onChange: () => void }) {
                       act(async () => {
                         const a = await sb().from('photos').update({ status: 'approved' }).eq('id', p.id);
                         if (a.error) return a;
-                        return sb().from('places').update({ photo_url: photoUrl(p.storage_path), photo_credit: 'Karachi Guide community' }).eq('id', p.place_id);
+                        return sb().from('places').update({ photo_url: photoUrl(p.storage_path), photo_credit: 'Travelling Guide community' }).eq('id', p.place_id);
                       }, 'Set as main photo')
                     }
                   >
