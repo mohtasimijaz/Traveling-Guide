@@ -19,10 +19,19 @@ jest.mock('@/services/places', () => ({
   placesService: { getKnown: jest.fn(), byId: jest.fn(), nearby: jest.fn(), search: jest.fn(async () => []), remember: jest.fn() },
 }));
 jest.mock('@/services/events', () => ({ upcomingEvents: jest.fn(async () => []) }));
+jest.mock('@/services/route', () => ({
+  routes: {
+    // Every leg of the day measured on the roads as 2.5 km, 8 minutes.
+    tripLegs: jest.fn(async (points: unknown[]) => points.slice(1).map(() => ({ km: 2.5, minutes: 8 }))),
+    roadRoutes: jest.fn(async (_from: unknown, places: { id: string }[]) => new Map(places.map((p) => [p.id, null]))),
+    peek: jest.fn(() => undefined),
+  },
+}));
 
 const { router } = jest.requireMock('expo-router');
 const { placesService } = jest.requireMock('@/services/places');
 const { upcomingEvents } = jest.requireMock('@/services/events');
+const { routes } = jest.requireMock('@/services/route');
 
 const F7 = { lat: 33.7205, lng: 73.0552 };
 const east = (km: number) => ({ lat: F7.lat, lng: F7.lng + km * 0.0108 });
@@ -44,7 +53,17 @@ function neighbourhood(): Place[] {
   ];
 }
 
+// A fixed clock (Saturday 31 Oct 2026, 8:00 am) so "Now" and the times already passed are predictable.
+// Only the date is faked; timers stay real.
+const REAL_TIMERS = ['nextTick', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'queueMicrotask', 'hrtime', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback'] as const;
+const setClock = (iso: string) => {
+  jest.useFakeTimers({ doNotFake: [...REAL_TIMERS], advanceTimers: true });
+  jest.setSystemTime(new Date(iso));
+};
+afterEach(() => jest.useRealTimers());
+
 beforeEach(async () => {
+  setClock('2026-10-31T08:00:00');
   jest.clearAllMocks();
   await AsyncStorage.clear();
   placesService.nearby.mockImplementation(async ({ category }: { category: string }) => ({ places: neighbourhood().filter((p) => p.category === category), fromCache: false }));
@@ -95,6 +114,83 @@ describe('Plan my day form', () => {
     expect(screen.getByTestId('budget-input').props.value).toBe('5,000');
   });
 
+  it('starts now during the day and offers only times still ahead today', async () => {
+    setClock('2026-10-31T13:00:00');
+    await renderWithApp(<Planner />, TWIN);
+    expect(screen.getByTestId('day-today')).toHaveProp('accessibilityState', expect.objectContaining({ selected: true }));
+    expect(screen.getByTestId('start-now')).toHaveTextContent('Now · 1:00 pm');
+    expect(screen.queryByTestId('start-8')).toBeNull();
+    expect(screen.queryByTestId('start-12')).toBeNull();
+    expect(screen.getByTestId('start-14')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('budget-input'), '10000');
+    await fireEvent.press(screen.getByTestId('make-plan'));
+    await screen.findByTestId('plan-result');
+    expect(screen.getByTestId('plan-when')).toHaveTextContent('Today · 1:00 pm – 9:00 pm');
+    expect(screen.queryByText('BREAKFAST')).toBeNull();
+  });
+
+  it('picks any start time with the time picker', async () => {
+    await renderWithApp(<Planner />, TWIN);
+    await fireEvent.press(screen.getByTestId('start-custom'));
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('10:00 am');
+    await fireEvent.press(screen.getByTestId('time-picker-hour-up'));
+    for (let i = 0; i < 6; i++) await fireEvent.press(screen.getByTestId('time-picker-minute-up'));
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('11:30 am');
+    await fireEvent.press(screen.getByTestId('time-picker-done'));
+    expect(screen.queryByTestId('time-picker')).toBeNull();
+    expect(screen.getByTestId('start-custom')).toHaveTextContent('11:30 am');
+    await fireEvent.changeText(screen.getByTestId('budget-input'), '10000');
+    await fireEvent.press(screen.getByTestId('make-plan'));
+    await screen.findByTestId('plan-result');
+    expect(screen.getByTestId('plan-when')).toHaveTextContent('Today · 11:30 am – 9:00 pm');
+  });
+
+  it('finishes after midnight, clearly marked as the next day', async () => {
+    await renderWithApp(<Planner />, TWIN);
+    await fireEvent.press(screen.getByTestId('start-16'));
+    await fireEvent.press(screen.getByTestId('end-custom'));
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('9:00 pm');
+    for (let i = 0; i < 4; i++) await fireEvent.press(screen.getByTestId('time-picker-hour-up'));
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('1:00 am');
+    expect(screen.getByTestId('time-picker-note')).toHaveTextContent('Next day');
+    await fireEvent.press(screen.getByTestId('time-picker-done'));
+    expect(screen.getByTestId('end-custom')).toHaveTextContent('1:00 am, next day');
+    await fireEvent.changeText(screen.getByTestId('budget-input'), '10000');
+    await fireEvent.press(screen.getByTestId('make-plan'));
+    await screen.findByTestId('plan-result');
+    expect(screen.getByTestId('plan-when')).toHaveTextContent('Today · 4:00 pm – 1:00 am, next day');
+  });
+
+  it('late at night it plans tomorrow, and the shared plan carries its date', async () => {
+    setClock('2026-10-31T21:30:00');
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' } as any);
+    await renderWithApp(<Planner />, TWIN);
+    expect(screen.getByTestId('day-tomorrow')).toHaveProp('accessibilityState', expect.objectContaining({ selected: true }));
+    expect(screen.queryByTestId('start-now')).toBeNull();
+    expect(screen.getByTestId('start-8')).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId('budget-input'), '10000');
+    await fireEvent.press(screen.getByTestId('make-plan'));
+    await screen.findByTestId('plan-result');
+    expect(screen.getByTestId('plan-when')).toHaveTextContent('Tomorrow · 10:00 am – 9:00 pm');
+    await fireEvent.press(screen.getByTestId('share-plan'));
+    expect((share.mock.calls[0][0].message ?? '').split('\n')[0]).toMatch(/· Sun 1 Nov$/);
+  });
+
+  it('will not start today at a time that has already passed', async () => {
+    setClock('2026-10-31T13:00:00');
+    await renderWithApp(<Planner />, TWIN);
+    await fireEvent.press(screen.getByTestId('start-custom'));
+    await fireEvent.press(screen.getByTestId('time-picker-hour-down'));
+    await fireEvent.press(screen.getByTestId('time-picker-hour-down'));
+    await fireEvent.press(screen.getByTestId('time-picker-done'));
+    await fireEvent.press(screen.getByTestId('make-plan'));
+    expect(screen.getByText('11:00 am has already passed today. Start now, pick a later time, or plan for tomorrow.')).toBeTruthy();
+    // Moving it to tomorrow makes the same time fine.
+    await fireEvent.press(screen.getByTestId('day-tomorrow'));
+    await fireEvent.press(screen.getByTestId('make-plan'));
+    expect(await screen.findByTestId('plan-result')).toBeTruthy();
+  });
+
   it('needs at least 3 hours', async () => {
     await renderWithApp(<Planner />, TWIN);
     await fireEvent.press(screen.getByTestId('start-16'));
@@ -114,6 +210,19 @@ describe('Plan my day form', () => {
     await fireEvent.changeText(screen.getByTestId('kmpl-input'), '500');
     await fireEvent.press(screen.getByTestId('make-plan'));
     expect(screen.getByText('Enter a fuel average between 3 and 120 km per litre.')).toBeTruthy();
+  });
+
+  it('remembers your fuel average for next time', async () => {
+    const first = await renderWithApp(<Planner />, TWIN);
+    await fireEvent.press(screen.getByTestId('transport-own_car'));
+    await fireEvent.changeText(screen.getByTestId('kmpl-input'), '15');
+    await fireEvent.press(screen.getByTestId('make-plan'));
+    await screen.findByTestId('plan-result');
+    await first.unmount();
+    await renderWithApp(<Planner />, TWIN);
+    await waitFor(async () => expect(await AsyncStorage.getItem('kg.kmpl.v1')).toContain('15'));
+    await fireEvent.press(screen.getByTestId('transport-own_car'));
+    expect(screen.getByTestId('kmpl-input').props.value).toBe('15');
   });
 
   it('warns when the group needs more than one vehicle', async () => {
@@ -140,6 +249,80 @@ describe('Plan my day result', () => {
     expect(app.track).toHaveBeenCalledWith('plan_day', expect.objectContaining({ payload: expect.objectContaining({ people: 1, budget: 10000, transport: 'rickshaw' }) }));
   });
 
+  it('measures the day on real roads and shows the fuel sums', async () => {
+    await renderWithApp(<Planner />, TWIN);
+    await fireEvent.changeText(screen.getByTestId('budget-input'), '10000');
+    await fireEvent.press(screen.getByTestId('transport-own_car'));
+    await fireEvent.changeText(screen.getByTestId('kmpl-input'), '15');
+    await fireEvent.press(screen.getByTestId('make-plan'));
+    await screen.findByTestId('plan-result');
+    expect(routes.tripLegs).toHaveBeenCalled();
+    const points = routes.tripLegs.mock.calls[0][0];
+    expect(points[0]).toEqual(F7);
+    expect(points[points.length - 1]).toEqual(F7);
+    // "7.5 km driven · 15 km/litre · petrol Rs 265/litre" (default price in tests)
+    expect(screen.getByTestId('plan-distance')).toHaveTextContent(/^[\d.]+ km driven · 15 km\/litre · petrol Rs 265\/litre$/);
+    // Each driven leg: 2.5 km ÷ 15 km/litre × Rs 265 = Rs 44, shown to the nearest Rs 10.
+    expect(screen.getAllByText('My car · 2.5 km · 8 min · Rs 40').length).toBeGreaterThan(0);
+  });
+
+  it('opens each cost to show what it is made of, adding up to the total', async () => {
+    await renderWithApp(<Planner />, TWIN);
+    await fireEvent.changeText(screen.getByTestId('budget-input'), '10000');
+    await fireEvent.press(screen.getByTestId('people-plus'));
+    await fireEvent.press(screen.getByTestId('transport-own_car'));
+    await fireEvent.changeText(screen.getByTestId('kmpl-input'), '15');
+    await fireEvent.press(screen.getByTestId('make-plan'));
+    await screen.findByTestId('plan-result');
+    const rs = (text: string) => Number(text.replace(/[^\d]/g, ''));
+    const amounts = (id: string) => within(screen.getByTestId(id)).getAllByText(/^Rs [\d,]+$/).map((n) => rs(n.props.children));
+    expect(screen.getByTestId('cost-hint')).toHaveTextContent('Tap any cost to see where it goes');
+
+    // Food: every meal, where it is, and what two people spend there.
+    const foodTotal = rs(within(screen.getByTestId('cost-food')).getByText(/^Rs /).props.children);
+    expect(screen.queryByTestId('cost-items-food')).toBeNull();
+    await fireEvent.press(screen.getByTestId('cost-food'));
+    const food = amounts('cost-items-food');
+    expect(food.length).toBeGreaterThan(1);
+    expect(food.reduce((a, b) => a + b, 0)).toBe(foodTotal);
+    expect(within(screen.getByTestId('cost-items-food')).getAllByText(/^Rs [\d,]+ × 2 people$/).length).toBe(food.length);
+    expect(within(screen.getByTestId('cost-items-food')).getAllByText(/(Breakfast|Lunch|Chai & snack|Dinner) · .+ · F-7/).length).toBe(food.length);
+    expect(screen.getByTestId('cost-food')).toHaveProp('accessibilityState', expect.objectContaining({ expanded: true }));
+    // A meal opens its place page.
+    await fireEvent.press(screen.getByTestId('cost-item-food-0'));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/place/[id]', params: { id: expect.any(String) } });
+
+    // Fuel: one line per drive, with the litres it burns, ending with the drive home. Opening it closes Food.
+    const fuelTotal = rs(within(screen.getByTestId('cost-transport')).getByText(/^Rs /).props.children);
+    await fireEvent.press(screen.getByTestId('cost-transport'));
+    expect(screen.queryByTestId('cost-items-food')).toBeNull();
+    expect(amounts('cost-items-transport').reduce((a, b) => a + b, 0)).toBe(fuelTotal);
+    expect(within(screen.getByTestId('cost-items-transport')).getAllByText('2.5 km · 8 min · 0.2 litres').length).toBeGreaterThan(0);
+    expect(within(screen.getByTestId('cost-items-transport')).getAllByText(/^To .+/).length).toBeGreaterThan(0);
+
+    // Safety margin: explained, not itemised.
+    await fireEvent.press(screen.getByTestId('cost-buffer'));
+    expect(within(screen.getByTestId('cost-items-buffer')).getByText(/^10% of Rs [\d,]+, kept aside for surprises/)).toBeTruthy();
+
+    // Tapping again closes it.
+    await fireEvent.press(screen.getByTestId('cost-buffer'));
+    expect(screen.queryByTestId('cost-items-buffer')).toBeNull();
+  });
+
+  it('keeps estimates, marked with ~, when the routing servers are down', async () => {
+    routes.tripLegs.mockResolvedValue(null);
+    try {
+      await renderWithApp(<Planner />, TWIN);
+      await fireEvent.changeText(screen.getByTestId('budget-input'), '10000');
+      await fireEvent.press(screen.getByTestId('transport-ride'));
+      await fireEvent.press(screen.getByTestId('make-plan'));
+      await screen.findByTestId('plan-result');
+      expect(screen.getByTestId('plan-distance')).toHaveTextContent(/^~[\d.]+ km by road over the day$/);
+    } finally {
+      routes.tripLegs.mockImplementation(async (points: unknown[]) => points.slice(1).map(() => ({ km: 2.5, minutes: 8 })));
+    }
+  });
+
   it('swaps a stop, and only offers Swap when there is something else to pick', async () => {
     // Extra cafés and parks so the planner has unused alternatives.
     const extra = [
@@ -153,8 +336,11 @@ describe('Plan my day result', () => {
     const idx = [0, 1, 2, 3, 4, 5, 6, 7].find((i) => screen.queryByTestId(`swap-${i}`));
     expect(idx).toBeDefined();
     const before = nameOf(idx!);
+    const measuredBefore = routes.tripLegs.mock.calls.length;
     await fireEvent.press(screen.getByTestId(`swap-${idx}`));
     expect(nameOf(idx!)).not.toBe(before);
+    // The changed day is measured on the roads again.
+    await waitFor(() => expect(routes.tripLegs.mock.calls.length).toBeGreaterThan(measuredBefore));
     expect(screen.getByText('Save plan')).toBeTruthy();
   });
 
@@ -257,7 +443,7 @@ describe('Islamabad & Rawalpindi on other screens', () => {
     await fireEvent.press(screen.getByTestId('plan-day-card'));
     expect(router.push).toHaveBeenCalledWith('/planner');
     await fireEvent.press(screen.getByTestId('collection-twin_nature'));
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/search', params: { q: 'park', category: 'visit', radius: '25000' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/search', params: { q: 'park', category: 'visit' } });
   });
 
   it('shows "Rawalpindi" (not "Saddar, Karachi") for Saddar in Pindi, in Urdu too', async () => {

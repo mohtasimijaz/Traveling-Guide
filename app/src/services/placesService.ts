@@ -11,6 +11,9 @@ import type { KeyValueStorage } from '@/lib/tracking';
 import type { Category, LatLng, Place, PriceBand } from '@/lib/types';
 import type { GoogleSource } from './googlePlaces';
 
+/** The most places the database returns for one nearby search: wide circles hold more. */
+export const nearbyLimit = (radiusM: number) => (radiusM > 10000 ? 500 : 300);
+
 /** Search stays within the user's region: 80 km covers Islamabad, Rawalpindi or all of Karachi. */
 export const SEARCH_MAX_M = 80_000;
 
@@ -37,6 +40,12 @@ export interface PlacesDeps {
   dbTimeoutMs?: number;
   /** Google Places through the server function; asked only where our own data is thin. */
   google?: GoogleSource;
+  /**
+   * True where the database holds the whole city (Karachi, Islamabad & Rawalpindi). There an empty
+   * database answer really means "nothing here", so the app says so at once instead of waiting up
+   * to a minute for the free map servers to say the same.
+   */
+  covered?: (p: LatLng) => boolean;
 }
 
 export interface NearbyResult {
@@ -53,7 +62,9 @@ const GOOGLE_NEAR_M = 1000;
 const GOOGLE_SEARCH_BELOW = 5;
 const DB_ATTEMPTS = 2;
 /** Long enough for a slow mobile connection, short enough not to leave people staring at a spinner. */
-const DB_TIMEOUT_MS = 15000;
+const DB_TIMEOUT_MS = 10000;
+/** One free map server may take this long; the others are tried meanwhile. */
+const OVERPASS_TIMEOUT_MS = 25000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -187,13 +198,15 @@ export class PlacesService {
               p_radius_m: Math.round(params.radiusM),
               p_category: params.category ?? null,
               p_max_band: params.maxBand ?? null,
-              p_limit: 300,
+              // The database returns the nearest ones first.
+              p_limit: nearbyLimit(params.radiusM),
             })
           );
           const { data, error } = await withTimeout(call, this.deps.dbTimeoutMs ?? DB_TIMEOUT_MS);
           if (error) throw error;
           const places = ((data ?? []) as PlaceRow[]).map(rowToPlace).filter((p): p is Place => !!p);
           if (places.length) return places;
+          if (this.deps.covered?.(params.center)) return [];
           // An empty database for this area (a city not added yet) falls through to live data.
           break;
         } catch {
@@ -217,7 +230,7 @@ export class PlacesService {
         method: 'POST',
         body: `data=${encodeURIComponent(query)}`,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        timeoutMs: 45000,
+        timeoutMs: OVERPASS_TIMEOUT_MS,
         // Other mirrors act as the retry.
         retries: 0,
         signal: taskSignal,

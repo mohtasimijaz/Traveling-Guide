@@ -1,6 +1,7 @@
 import { formatEventDate } from '@/lib/dates';
 import { greetingKey, STRINGS, translate } from '@/lib/i18n';
-import { photonAreaLabel, photonReverseUrl, photonSearchUrl, photonToPlaces } from '@/lib/photon';
+import { nominatimReverseUrl, parseNominatim } from '@/lib/reverse';
+import { photonAreaLabel, photonReverseUrl, photonSearchUrl, photonSpot, photonToPlaces } from '@/lib/photon';
 import { placeToImportRow, rowToEvent, rowToPlace } from '@/lib/rows';
 import { commonsFileUrl, imageFromEntity, wikidataEntityUrl } from '@/lib/wikimedia';
 import { makePlace } from '../test-utils/helpers';
@@ -41,7 +42,7 @@ describe('Photon (live OpenStreetMap search)', () => {
     expect(u).toContain('bbox=66.43,24.26,67.63,25.46');
     expect(photonSearchUrl('b', 'x', { lat: 31.52, lng: 74.36 })).toContain('bbox=73.76,30.92,74.96,32.12');
     expect(photonSearchUrl('b', 'x'.repeat(500), { lat: 1, lng: 2 }).length).toBeLessThan(300);
-    expect(photonReverseUrl('b', { lat: 24.86, lng: 67.03 })).toBe('b/reverse?lat=24.86000&lon=67.03000&limit=1');
+    expect(photonReverseUrl('b', { lat: 24.86, lng: 67.03 })).toBe('b/reverse?lat=24.86000&lon=67.03000&limit=1&lang=en');
   });
   it('turns features into places, drops non-places, and keeps places in cities not listed yet', () => {
     const places = photonToPlaces({
@@ -61,6 +62,27 @@ describe('Photon (live OpenStreetMap search)', () => {
   it('labels the current area', () => {
     expect(photonAreaLabel({ features: [{ properties: { district: 'Clifton', name: 'Street' } }] })).toBe('Clifton');
     expect(photonAreaLabel({ features: [] })).toBeNull();
+  });
+  it('names the street and sector from Nominatim', () => {
+    expect(nominatimReverseUrl('n', { lat: 33.4995, lng: 73.1045 })).toBe('n/reverse?format=jsonv2&lat=33.499500&lon=73.104500&zoom=18&addressdetails=1&accept-language=en');
+    const phase8 = { name: 'Street 42', address: { road: 'Street 42', residential: 'Sector F Safari Homes', suburb: 'Bahria Town Phase-8', municipality: 'Rawalpindi Cantonment Tehsil' } };
+    expect(parseNominatim(phase8)).toEqual({ area: 'Bahria Town Phase-8', spot: 'Street 42, Sector F Safari Homes', cityName: 'Rawalpindi Cantonment Tehsil' });
+    expect(parseNominatim({ address: { road: 'Khayaban-e-Ittehad', suburb: 'DHA Phase 6', city: 'Karachi' } })).toEqual({ area: 'DHA Phase 6', spot: 'Khayaban-e-Ittehad', cityName: 'Karachi' });
+    // Only the area known: no street to show.
+    expect(parseNominatim({ address: { suburb: 'Clifton', city: 'Karachi' } })).toEqual({ area: 'Clifton', spot: undefined, cityName: 'Karachi' });
+    // Urdu-only names and empty answers fall back to the other service.
+    expect(parseNominatim({ address: { road: '\u0634\u0627\u0631\u0639', suburb: '\u06a9\u0644\u0641\u0679\u0646' } })).toBeNull();
+    expect(parseNominatim({ error: 'Unable to geocode' })).toBeNull();
+    expect(parseNominatim(null)).toBeNull();
+  });
+  it('names the exact street or block the user is on', () => {
+    const at = (properties: object) => ({ features: [{ properties }] });
+    expect(photonSpot(at({ type: 'street', name: 'street 30', locality: 'Sector B Safari Homes', district: 'Bahria Town Phase-8' }))).toBe('Street 30');
+    expect(photonSpot(at({ type: 'house', name: 'Rafi Food Street', street: 'Service Road 1' }))).toBe('Service Road 1');
+    expect(photonSpot(at({ type: 'locality', name: 'Linear Commercial', district: 'Bahria Town Phase-8' }))).toBe('Linear Commercial');
+    expect(photonSpot(at({ type: 'district', name: 'Clifton', district: 'Clifton' }))).toBeNull();
+    expect(photonSpot(at({ type: 'street', name: 'شارع فیصل' }))).toBeNull();
+    expect(photonSpot({ features: [] })).toBeNull();
   });
 });
 

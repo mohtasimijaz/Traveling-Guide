@@ -52,12 +52,21 @@ describe('HoursLine', () => {
 
 describe('PlaceRow', () => {
   it('shows name, type, distance, walking time and opens details', async () => {
-    await renderWithApp(<PlaceRow place={makePlace()} distanceM={600} />);
+    await renderWithApp(<PlaceRow place={makePlace()} trip={{ kind: 'road', distanceM: 1040, minutes: 14, mode: 'walk' }} />);
     expect(screen.getByText('Saddar Biryani Corner')).toBeTruthy();
     expect(screen.getByText('Biryani · Saddar')).toBeTruthy();
-    expect(screen.getByText('600 m · 10 min walk')).toBeTruthy();
+    expect(screen.getByText('1.0 km · 14 min walk')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('place-row-osm:node/1'));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/place/[id]', params: { id: 'osm:node/1' } });
+  });
+});
+
+describe('distance text', () => {
+  it('says when the road is being measured and marks a straight-line fallback', async () => {
+    await renderWithApp(<PlaceRow place={makePlace()} trip={{ kind: 'loading', distanceM: 600, minutes: 10, mode: 'walk' }} />);
+    expect(screen.getByText('Checking road distance…')).toBeTruthy();
+    await renderWithApp(<PlaceRow place={makePlace()} trip={{ kind: 'straight', distanceM: 600, minutes: 10, mode: 'walk' }} />);
+    expect(screen.getByText('600 m (straight line) · ~10 min walk')).toBeTruthy();
   });
 });
 

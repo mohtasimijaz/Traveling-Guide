@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Category, LatLng, Place, PriceBand } from '@/lib/types';
 import { placesService } from '@/services/places';
+import { useStableCenter } from './useStableCenter';
 
 export interface NearbyState {
   places: Place[];
@@ -20,7 +21,9 @@ interface Result {
 }
 
 /** Loads places around a point and reloads when the point, radius or category changes. */
-export function useNearby(center: LatLng, radiusM: number, category?: Category, maxBand?: PriceBand): NearbyState {
+export function useNearby(position: LatLng, radiusM: number, category?: Category, maxBand?: PriceBand): NearbyState {
+  // Reload after the user has moved a street or two, not on every GPS update.
+  const center = useStableCenter(position);
   const [nonce, setNonce] = useState(0);
   const [result, setResult] = useState<Result>({ key: '', places: [], error: false, fromCache: false });
   const [slowFor, setSlowFor] = useState('');

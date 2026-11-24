@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import React, { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
+import type { RoadInfo } from '@/lib/route';
 import type { Place } from '@/lib/types';
 import { useApp } from '@/state/AppContext';
 import { colors, radius } from '@/theme';
@@ -12,7 +13,7 @@ export function openPlace(id: string) {
 }
 
 /** Wide card for horizontal "Near you" rows. */
-export const PlaceCard = memo(function PlaceCard({ place, distanceM }: { place: Place; distanceM: number }) {
+export const PlaceCard = memo(function PlaceCard({ place, trip }: { place: Place; trip: RoadInfo }) {
   const { t } = useApp();
   return (
     <PressScale onPress={() => openPlace(place.id)} accessibilityRole="button" accessibilityLabel={place.name} style={styles.card} testID={`place-card-${place.id}`}>
@@ -21,8 +22,8 @@ export const PlaceCard = memo(function PlaceCard({ place, distanceM }: { place: 
         <Txt w="extrabold" size={15} numberOfLines={1}>
           {place.name}
         </Txt>
-        <Txt size={13} color={colors.muted} numberOfLines={1}>
-          {distanceText(place, distanceM, t)}
+        <Txt size={13} color={colors.muted} numberOfLines={1} testID={`trip-${place.id}`}>
+          {distanceText(trip, t)}
         </Txt>
         <PriceBadge place={place} />
       </View>
@@ -31,7 +32,7 @@ export const PlaceCard = memo(function PlaceCard({ place, distanceM }: { place: 
 });
 
 /** Full-width row for result lists. */
-export const PlaceRow = memo(function PlaceRow({ place, distanceM }: { place: Place; distanceM: number }) {
+export const PlaceRow = memo(function PlaceRow({ place, trip }: { place: Place; trip: RoadInfo }) {
   const { t } = useApp();
   return (
     <PressScale onPress={() => openPlace(place.id)} accessibilityRole="button" accessibilityLabel={place.name} style={styles.row} testID={`place-row-${place.id}`}>
@@ -41,8 +42,8 @@ export const PlaceRow = memo(function PlaceRow({ place, distanceM }: { place: Pl
           {place.name}
         </Txt>
         <KindLabel place={place} />
-        <Txt size={13} color={colors.muted}>
-          {distanceText(place, distanceM, t)}
+        <Txt size={13} color={colors.muted} testID={`trip-${place.id}`}>
+          {distanceText(trip, t)}
         </Txt>
         {place.category === 'need' ? <RatingLine place={place} /> : null}
         <HoursLine place={place} />

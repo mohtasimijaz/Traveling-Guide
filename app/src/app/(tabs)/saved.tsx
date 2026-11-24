@@ -4,7 +4,7 @@ import { FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PlaceRow } from '@/components/PlaceCards';
 import { Button, EmptyState, Txt } from '@/components/ui';
-import { haversineM } from '@/lib/geo';
+import { useRoadRoutes } from '@/hooks/useRoadRoutes';
 import { useApp } from '@/state/AppContext';
 import { placesService } from '@/services/places';
 import { colors } from '@/theme';
@@ -15,15 +15,16 @@ export default function Saved() {
   const rows = useMemo(() => {
     // Saved places open instantly, even offline.
     placesService.remember(favorites);
-    return favorites.map((p) => ({ place: p, d: haversineM(location.coords, p) }));
-  }, [favorites, location.coords]);
+    return favorites;
+  }, [favorites]);
+  const trip = useRoadRoutes(location.coords, rows);
 
   return (
     <FlatList
       style={{ flex: 1, backgroundColor: colors.sand }}
       data={rows}
-      keyExtractor={(r) => r.place.id}
-      renderItem={({ item }) => <PlaceRow place={item.place} distanceM={item.d} />}
+      keyExtractor={(p) => p.id}
+      renderItem={({ item }) => <PlaceRow place={item} trip={trip(item)} />}
       ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
       ListHeaderComponent={
         <Txt w="extrabold" size={28} style={{ letterSpacing: -0.6, marginBottom: 16 }} accessibilityRole="header">

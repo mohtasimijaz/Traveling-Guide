@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 import { Linking, Share } from 'react-native';
 import Home from '@/app/(tabs)/index';
@@ -16,9 +16,17 @@ jest.mock('@/services/places', () => ({
   placesService: { getKnown: jest.fn(), byId: jest.fn(), nearby: jest.fn(), search: jest.fn(async () => []), remember: jest.fn() },
 }));
 jest.mock('@/services/photos', () => ({ photosFor: jest.fn(async () => []) }));
+jest.mock('@/services/route', () => ({
+  routes: {
+    // Default: no routing server answers, so screens fall back to a clearly labelled straight line.
+    roadRoutes: jest.fn(async (_from: unknown, places: { id: string }[]) => new Map(places.map((p) => [p.id, null]))),
+    peek: jest.fn(() => undefined),
+  },
+}));
 
 const { router, useLocalSearchParams } = jest.requireMock('expo-router');
 const { placesService } = jest.requireMock('@/services/places');
+const { routes } = jest.requireMock('@/services/route');
 
 const SADDAR = { lat: 24.8607, lng: 67.0292 };
 const north = (km: number) => ({ lat: SADDAR.lat + km * 0.008993, lng: SADDAR.lng });
@@ -85,6 +93,32 @@ describe('Place details', () => {
     expect(screen.getByText('Confirmed by 4 people')).toBeTruthy();
     expect(screen.getByText('~10 min')).toBeTruthy();
     expect(screen.getByText('Open 24 hours')).toBeTruthy();
+  });
+
+  it('measures the road first (never a straight line as if it were exact), then shows road distance and time', async () => {
+    let answer: (r: Map<string, unknown>) => void = () => {};
+    routes.roadRoutes.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    await renderWithApp(<PlaceDetails />);
+    expect(screen.getByTestId('distance-kind')).toHaveTextContent(/Checking road distance/);
+    expect(screen.queryByText('600 m')).toBeNull();
+    await act(async () => answer(new Map([[place.id, { distanceM: 1240, minutes: 17 }]])));
+    expect(screen.getByTestId('distance-kind')).toHaveTextContent('by road');
+    expect(screen.getByText('1.2 km')).toBeTruthy();
+    expect(screen.getByText('~17 min')).toBeTruthy();
+    expect(routes.roadRoutes).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ id: place.id })], expect.anything(), expect.any(Function));
+  });
+
+  it('labels the straight line clearly when no routing server answers', async () => {
+    await renderWithApp(<PlaceDetails />);
+    await waitFor(() => expect(screen.getByTestId('distance-kind')).toHaveTextContent('straight line'));
+    expect(screen.getByText('600 m')).toBeTruthy();
+    expect(screen.getByText('~10 min')).toBeTruthy();
+  });
+
+  it('shows a tidied address', async () => {
+    placesService.getKnown.mockReturnValue({ ...place, address: 'Shop 2,, Civic Center Bahria Town Civic Center Bahria Town, Islamabad' });
+    await renderWithApp(<PlaceDetails />);
+    expect(screen.getByText('Shop 2, Civic Center Bahria Town, Islamabad')).toBeTruthy();
   });
 
   it('Navigate opens Google Maps walking directions and is tracked', async () => {
@@ -156,6 +190,60 @@ describe('Search', () => {
     expect(screen.getByTestId('place-row-a')).toBeTruthy();
   });
 
+  it('a typed search covers the whole city and its distance chip says so; a picked distance is then applied by road', async () => {
+    useLocalSearchParams.mockReturnValue({ category: 'stay' });
+    const hotel = makePlace({ id: 'h', name: 'De-Mall', category: 'stay', kind: 'hotel', ...north(10), priceBand: 3, cuisine: undefined });
+    placesService.search.mockResolvedValue([hotel]);
+    routes.roadRoutes.mockImplementation(async (_from: unknown, places: { id: string }[]) => new Map(places.map((p) => [p.id, { distanceM: 14000, minutes: 24 }])));
+    try {
+      await renderWithApp(<SearchScreen />);
+      expect(screen.getByTestId('filter-radius')).toHaveTextContent('Within 3 km');
+      await fireEvent.changeText(screen.getByTestId('search-input'), 'mall');
+      expect(await screen.findByTestId('place-row-h', {}, { timeout: 2000 })).toBeTruthy();
+      // Never "Within 3 km" above a hotel 14 km away.
+      expect(screen.getByTestId('filter-radius')).toHaveTextContent('Any distance');
+      await fireEvent.press(screen.getByTestId('filter-radius')); // → 1 km
+      await fireEvent.press(screen.getByTestId('filter-radius')); // → 3 km
+      expect(screen.getByTestId('filter-radius')).toHaveTextContent('Within 3 km');
+      expect(await screen.findByText('No places found within 3 km')).toBeTruthy();
+      expect(screen.queryByTestId('place-row-h')).toBeNull();
+      // 5 → 10 km: still too far by road (14 km).
+      await fireEvent.press(screen.getByTestId('widen-radius'));
+      await fireEvent.press(screen.getByTestId('widen-radius'));
+      expect(await screen.findByText('No places found within 10 km')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('widen-radius')); // → 25 km
+      expect(await screen.findByTestId('place-row-h')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('filter-radius')); // → 50 km
+      expect(screen.getByTestId('filter-radius')).toHaveTextContent('Within 50 km');
+      await waitFor(() => expect(placesService.nearby).toHaveBeenLastCalledWith(expect.objectContaining({ radiusM: 50000, category: 'stay' })));
+      await fireEvent.press(screen.getByTestId('filter-radius')); // → back to the whole city
+      expect(screen.getByTestId('filter-radius')).toHaveTextContent('Any distance');
+    } finally {
+      routes.roadRoutes.mockImplementation(async (_from: unknown, places: { id: string }[]) => new Map(places.map((p) => [p.id, null])));
+    }
+  });
+
+  it('says "nearest" when the database had more places than one list holds', async () => {
+    const many = Array.from({ length: 300 }, (_, i) => makePlace({ id: `m${i}`, name: `Place ${i}`, ...north(0.2 + i * 0.008) }));
+    placesService.nearby.mockResolvedValue({ places: many, fromCache: false });
+    await renderWithApp(<SearchScreen />);
+    await screen.findByTestId('place-row-m0');
+    expect(screen.getByTestId('result-count')).toHaveTextContent(/^Nearest \d+ places within 3 km$/);
+  });
+
+  it('browsing goes up to 50 km, then starts again at 1 km', async () => {
+    await renderWithApp(<SearchScreen />);
+    await screen.findByTestId('place-row-a');
+    // 3 km (start) → 5 → 10 → 25 → 50 → 1 → 3 km.
+    for (let i = 0; i < 4; i++) await fireEvent.press(screen.getByTestId('filter-radius'));
+    expect(screen.getByTestId('filter-radius')).toHaveTextContent('Within 50 km');
+    await fireEvent.press(screen.getByTestId('filter-radius'));
+    expect(screen.getByTestId('filter-radius')).toHaveTextContent('Within 1 km');
+    await fireEvent.press(screen.getByTestId('filter-radius'));
+    expect(screen.getByTestId('filter-radius')).toHaveTextContent('Within 3 km');
+    await waitFor(() => expect(placesService.nearby).toHaveBeenCalledWith(expect.objectContaining({ radiusM: 50000 })));
+  });
+
   it('searches all of Karachi as you type, tracks the search and shows outside places', async () => {
     placesService.search.mockResolvedValue([makePlace({ id: 'z', name: 'Javed Nihari', ...north(9), source: 'photon', cuisine: 'nihari' })]);
     const { app } = await renderWithApp(<SearchScreen />);
@@ -173,11 +261,33 @@ describe('Search', () => {
     expect(await screen.findByTestId('place-row-n1', {}, { timeout: 2000 })).toBeTruthy();
   });
 
-  it('offers to widen the search when nothing matches', async () => {
+  it('says clearly when nothing is within the distance, and offers the next distance up', async () => {
     placesService.nearby.mockResolvedValue({ places: [], fromCache: false });
     await renderWithApp(<SearchScreen />);
-    await fireEvent.press(await screen.findByTestId('widen'));
-    await waitFor(() => expect(placesService.nearby).toHaveBeenLastCalledWith(expect.objectContaining({ radiusM: 10000 })));
+    expect(await screen.findByText('No places found within 3 km')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('widen-radius'));
+    await waitFor(() => expect(placesService.nearby).toHaveBeenLastCalledWith(expect.objectContaining({ radiusM: 5000 })));
+    expect(screen.getByTestId('filter-radius')).toHaveTextContent('Within 5 km');
+  });
+
+  it('"Within 5 km" never lists a place that is 7.2 km away by road', async () => {
+    useLocalSearchParams.mockReturnValue({ category: 'eat', radius: '5000' });
+    const winding = makePlace({ id: 'w', name: 'Student biryani', ...north(4.6) });
+    placesService.nearby.mockResolvedValue({ places: [winding], fromCache: false });
+    const byRoad = async (_from: unknown, places: { id: string }[]) => new Map(places.map((p) => [p.id, { distanceM: 7200, minutes: 17 }]));
+    routes.roadRoutes.mockImplementation(byRoad);
+    try {
+      await renderWithApp(<SearchScreen />);
+      expect(await screen.findByText('No places found within 5 km')).toBeTruthy();
+      expect(screen.getByText('Nothing matches within 5 km of you by road. Try a bigger distance.')).toBeTruthy();
+      expect(screen.getByTestId('result-count')).toHaveTextContent('0 places within 5 km');
+      expect(screen.queryByTestId('place-row-w')).toBeNull();
+      await fireEvent.press(screen.getByTestId('widen-radius'));
+      expect(await screen.findByTestId('place-row-w')).toBeTruthy();
+      expect(screen.getByTestId('result-count')).toHaveTextContent('1 place within 10 km');
+    } finally {
+      routes.roadRoutes.mockImplementation(async (_from: unknown, places: { id: string }[]) => new Map(places.map((p) => [p.id, null])));
+    }
   });
 
   it('shows an error with retry when loading fails', async () => {
@@ -219,7 +329,7 @@ describe('Home', () => {
     await fireEvent.press(screen.getByTestId('home-search'));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/search', params: { category: 'eat' } });
     await fireEvent.press(screen.getByTestId('collection-beaches'));
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/search', params: { q: 'beach', category: 'visit', radius: '25000' } });
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/search', params: { q: 'beach', category: 'visit' } });
   });
 
   it('in a city not added yet, uses the real position and says the city is coming', async () => {

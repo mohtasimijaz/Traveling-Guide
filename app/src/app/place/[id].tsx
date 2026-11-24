@@ -1,18 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContributeSheet, type ContributeKind } from '@/components/ContributeSheets';
 import { Illustration } from '@/components/Illustration';
 import { KindLabel } from '@/components/PlaceBits';
 import { Button, Chip, EmptyState, FadeIn, IconButton, Skeleton, Txt } from '@/components/ui';
+import { useRoadRoute } from '@/hooks/useRoadRoutes';
+import { cleanAddress } from '@/lib/address';
 import { hasBackend } from '@/lib/config';
-import { estimateMinutes, formatDistance, formatMinutes, haversineM, suggestedMode } from '@/lib/geo';
+import { formatDistance, formatMinutes } from '@/lib/geo';
 import { hoursStatus, weeklyTable } from '@/lib/openingHours';
 import { googleMapsDirectionsUrl, shareMessage, telUrl } from '@/lib/navigation';
 import { hasPrices, priceLabel } from '@/lib/price';
+import { roadInfo } from '@/lib/route';
 import type { Place } from '@/lib/types';
 import { listReviews, type Review } from '@/services/contributions';
 import { photosFor, type PlacePhoto } from '@/services/photos';
@@ -53,7 +56,9 @@ export default function PlaceDetails() {
     };
   }, [place?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const distanceM = useMemo(() => (place ? haversineM(location.coords, place) : 0), [place, location.coords]);
+  // Real distance along the roads from the user's exact position (the same kind of figure Google Maps
+  // shows). A straight line appears only if no routing server can be reached, and is labelled as one.
+  const trip = useRoadRoute(location.coords, place);
 
   if (place === undefined) {
     return (
@@ -75,8 +80,7 @@ export default function PlaceDetails() {
     );
   }
 
-  const mode = suggestedMode(distanceM);
-  const minutes = estimateMinutes(distanceM, mode);
+  const { mode, minutes, kind, distanceM } = trip ?? roadInfo(location.coords, place, undefined);
   const status = hoursStatus(place.openingHours);
   const week = weeklyTable(place.openingHours);
   const saved = isFavorite(place.id);
@@ -131,9 +135,9 @@ export default function PlaceDetails() {
               {place.name}
             </Txt>
             <KindLabel place={place} />
-            {place.address ? (
+            {cleanAddress(place.address) ? (
               <Txt size={14} color={colors.muted}>
-                {place.address}
+                {cleanAddress(place.address)}
               </Txt>
             ) : null}
           </FadeIn>
@@ -175,16 +179,16 @@ export default function PlaceDetails() {
             <View style={styles.stat}>
               <Ionicons name="location-outline" size={20} color={colors.sea} />
               <Txt w="extrabold" size={16}>
-                {formatDistance(distanceM)}
+                {kind === 'loading' ? '…' : formatDistance(distanceM)}
               </Txt>
-              <Txt size={12} color={colors.muted}>
-                {t('fromYou')}
+              <Txt size={12} color={colors.muted} testID="distance-kind">
+                {kind === 'loading' ? t('checkingRoute') : t(kind === 'road' ? 'byRoad' : 'straightLine')}
               </Txt>
             </View>
             <View style={styles.stat}>
               <Ionicons name={mode === 'walk' ? 'walk-outline' : 'car-outline'} size={20} color={colors.sea} />
               <Txt w="extrabold" size={16}>
-                ~{formatMinutes(minutes)}
+                {kind === 'loading' ? '…' : `~${formatMinutes(minutes)}`}
               </Txt>
               <Txt size={12} color={colors.muted}>
                 {t(mode)}

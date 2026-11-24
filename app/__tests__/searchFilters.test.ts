@@ -1,4 +1,4 @@
-import { applyFilters, dedupePlaces, sortPlaces, weightedRating, withinBudget } from '@/lib/filters';
+import { applyFilters, dedupePlaces, sortPlaces, weightedRating, withinBudget, withinByRoad } from '@/lib/filters';
 import { matchScore, normalize, queryIntent } from '@/lib/search';
 import { makePlace } from '../test-utils/helpers';
 
@@ -128,5 +128,31 @@ describe('dedupePlaces', () => {
     // Two points 10 m apart on either side of a 0.001° cell boundary.
     const list = [makePlace({ id: 'a', name: 'X', lat: 24.8605, lng: 67.03 }), makePlace({ id: 'b', name: 'X', lat: 24.86059, lng: 67.03 })];
     expect(dedupePlaces(list).map((p) => p.id)).toEqual(['a']);
+  });
+});
+
+describe('"Within N km" is measured along the roads', () => {
+  const ranked = (ids: [string, number][]) => ids.map(([id, km]) => ({ ...makePlace({ id, name: id, ...north(km) }), distanceM: km * 1000, score: 0 }));
+  type Info = { kind: string; distanceM: number };
+
+  it('leaves out places whose road is longer than the limit', () => {
+    const list = ranked([['near', 1], ['winding', 4.5], ['farther', 4.8]]);
+    const road: Record<string, Info> = { near: { kind: 'road', distanceM: 1400 }, winding: { kind: 'road', distanceM: 7200 }, farther: { kind: 'road', distanceM: 7400 } };
+    const r = withinByRoad(list, 5000, (p) => road[p.id]);
+    expect(r.shown.map((p) => p.id)).toEqual(['near']);
+    expect(r.pending).toBe(0);
+  });
+
+  it('while measuring, shows only places a winding road would still keep inside the limit', () => {
+    const list = ranked([['close', 2], ['edge', 4.5]]);
+    const r = withinByRoad(list, 5000, (p) => ({ kind: 'loading', distanceM: p.distanceM }));
+    expect(r.shown.map((p) => p.id)).toEqual(['close']);
+    expect(r.pending).toBe(1);
+  });
+
+  it('keeps places when the routing servers fail (the card then says "straight line")', () => {
+    const list = ranked([['edge', 4.5]]);
+    const r = withinByRoad(list, 5000, (p) => ({ kind: 'straight', distanceM: p.distanceM }));
+    expect(r.shown.map((p) => p.id)).toEqual(['edge']);
   });
 });

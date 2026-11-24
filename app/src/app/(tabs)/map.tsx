@@ -9,7 +9,9 @@ import { distanceText, PlaceImage, PriceBadge } from '@/components/PlaceBits';
 import { openPlace } from '@/components/PlaceCards';
 import { Banner, Button, Chip, IconButton, Txt } from '@/components/ui';
 import { useNearby } from '@/hooks/useNearby';
-import { suggestedMode } from '@/lib/geo';
+import { useRoadRoute } from '@/hooks/useRoadRoutes';
+import { useStableCenter } from '@/hooks/useStableCenter';
+import { tripMode } from '@/lib/route';
 import { applyFilters, dedupePlaces, sortPlaces } from '@/lib/filters';
 import type { StringKey } from '@/lib/i18n';
 import { PIN_COLORS, toPins } from '@/lib/mapHtml';
@@ -45,17 +47,18 @@ export default function MapScreen() {
 
   const nearby = useNearby(location.coords, MAP_RADIUS, category);
 
+  const searchCenter = useStableCenter(location.coords);
   useEffect(() => {
     if (!query) return;
     const controller = new AbortController();
     placesService
-      .search(query, location.coords, controller.signal)
+      .search(query, searchCenter, controller.signal)
       .then((r) => {
         if (!controller.signal.aborted) setAnswer({ query, places: r });
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [query, location.coords]);
+  }, [query, searchCenter]);
 
   const places = useMemo(() => {
     const searchResults = query && answer.query === query ? answer.places : [];
@@ -88,15 +91,20 @@ export default function MapScreen() {
     if (mapReady) map.current?.select(selectedId);
   }, [selectedId, mapReady]);
 
+  // The blue dot follows the user live; the map only re-centres when they have really moved (a new
+  // area or 1 km+), so it doesn't jump back while they are looking around.
+  const mapCenter = useStableCenter(location.coords, 1000);
   useEffect(() => {
-    if (!mapReady) return;
-    map.current?.setUser(location.coords);
-    map.current?.center(location.coords, 14);
+    if (mapReady) map.current?.setUser(location.coords);
   }, [location.coords, mapReady]);
+  useEffect(() => {
+    if (mapReady) map.current?.center(mapCenter, 14);
+  }, [mapCenter, mapReady]);
 
-  const navigate = (p: Place, distanceM: number) => {
+  const selectedTrip = useRoadRoute(location.coords, selected);
+  const navigate = (p: Place) => {
     track('navigate', { placeId: p.id, payload: { from: 'map' } });
-    Linking.openURL(googleMapsDirectionsUrl(p, suggestedMode(distanceM))).catch(() => {});
+    Linking.openURL(googleMapsDirectionsUrl(p, tripMode(location.coords, p))).catch(() => {});
   };
 
   const legend = [
@@ -168,14 +176,14 @@ export default function MapScreen() {
                 {selected.name}
               </Txt>
               <Txt size={13} color={colors.muted}>
-                {distanceText(selected, selected.distanceM, t)}
+                {selectedTrip ? distanceText(selectedTrip, t) : ''}
               </Txt>
               <PriceBadge place={selected} />
             </View>
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button label={t('viewDetails')} variant="outline" style={{ flex: 1, height: 52 }} onPress={() => openPlace(selected.id)} testID="map-details" />
-            <Button label={t('navigateShort')} icon="navigate" style={{ flex: 1, height: 52 }} onPress={() => navigate(selected, selected.distanceM)} testID="map-navigate" />
+            <Button label={t('navigateShort')} icon="navigate" style={{ flex: 1, height: 52 }} onPress={() => navigate(selected)} testID="map-navigate" />
           </View>
         </View>
       ) : null}

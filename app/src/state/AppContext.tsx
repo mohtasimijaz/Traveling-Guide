@@ -1,16 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
+import { haversineM } from '@/lib/geo';
 import { translate, type Lang, type StringKey } from '@/lib/i18n';
 import { cityById, cityFor, defaultArea, findArea, nearestArea, regionFor, setCatalog, type Area } from '@/lib/regions';
 import type { TrackData, TrackEventType } from '@/lib/tracking';
 import type { CityId, LatLng, Place, RegionId } from '@/lib/types';
 import { cachedCatalog, fetchCatalog } from '@/services/catalog';
 import { loadFavorites, saveFavorites, syncFavorite } from '@/services/favorites';
-import { areaLabel, currentPosition, getPermission, requestPermission, type PermissionState } from '@/services/location';
+import { approximateOnly, areaLabel, currentPosition, getPermission, lastKnownPosition, requestPermission, watchPosition, type Fix, type PermissionState } from '@/services/location';
 import { placesService } from '@/services/places';
 import { getSupabase } from '@/services/supabase';
 import { getDeviceId, tracker } from '@/services/tracking';
+import { checkForUpdate } from '@/services/updates';
 
 const SETTINGS_KEY = 'kg.settings.v1';
 
@@ -37,6 +39,12 @@ export interface UserLocation {
   city?: CityId;
   /** City name from the map, for cities we haven't listed ("Lahore"). */
   cityLabel?: string;
+  /** With GPS: the street and block the user is on right now ("Street 42, Sector F Safari Homes"). */
+  spot?: string;
+  /** With GPS: how accurate the position is, in metres, as the phone reports it. */
+  accuracyM?: number;
+  /** True when the phone shares only an approximate location (Android "Precise" switched off). */
+  approximate?: boolean;
   source: LocationSource;
   permission: PermissionState;
 }
@@ -106,24 +114,98 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next)).catch(() => {});
   }, []);
 
-  const resolveLocation = useCallback(async (permission: PermissionState, area?: string, savedRegion?: RegionId, point?: Settings['point']) => {
-    const chosen: Area | undefined = findArea(area, savedRegion) ?? (area && point ? { name: area, nameUr: area, lat: point.lat, lng: point.lng, city: point.city ?? '' } : undefined);
-    if (permission === 'granted') {
-      const pos = await currentPosition();
-      if (pos) {
-        // Always the real position, in any city: places, distances and directions are measured from here.
-        const region = regionFor(pos);
-        const near = nearestArea(pos, region)?.name ?? '';
-        setLocation({ coords: pos, label: near, region, city: cityFor(pos, near).city, source: 'gps', permission });
-        const where = await areaLabel(pos);
-        const city = cityFor(pos, where.area, where.cityName).city;
-        setLocation((cur) => (cur.coords === pos ? { ...cur, label: where.area || cur.label, city, cityLabel: where.cityName } : cur));
-        return;
-      }
+  // Where the street name was last looked up, so it is refreshed after the user moves 150 m, not on every reading.
+  const labelledAt = useRef<LatLng | null>(null);
+  const labelling = useRef(false);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const labelAgain = useRef<(pos: LatLng, attempt: number) => Promise<void>>(async () => {});
+  const labelGps = useCallback(async (pos: LatLng, attempt = 0) => {
+    if (labelling.current) return;
+    labelling.current = true;
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    let where: Awaited<ReturnType<typeof areaLabel>>;
+    try {
+      where = await areaLabel(pos);
+    } finally {
+      labelling.current = false;
     }
-    if (chosen) setLocation(areaLocation(chosen, 'area', permission));
-    else setLocation(defaultLocation(permission, savedRegion));
+    if (where.exact) {
+      labelledAt.current = pos;
+      const city = cityFor(pos, where.area, where.cityName).city;
+      setLocation((cur) =>
+        cur.source === 'gps' && haversineM(cur.coords, pos) < 300 ? { ...cur, label: where.area || cur.label, spot: where.spot, city, cityLabel: where.cityName } : cur
+      );
+    } else if (attempt < 5) {
+      // No map service answered (weak signal, busy server): keep the current name and try again shortly,
+      // from wherever the user is by then.
+      retryTimer.current = setTimeout(() => {
+        const cur = locationRef.current;
+        if (cur.source === 'gps') void labelAgain.current(cur.coords, attempt + 1);
+      }, 15000 * (attempt + 1));
+    }
   }, []);
+  useEffect(() => {
+    labelAgain.current = labelGps;
+  }, [labelGps]);
+
+  /** The user's exact GPS position: places, distances and directions are all measured from here, in any city. */
+  const applyGps = useCallback(
+    (fix: Fix, permission: PermissionState) => {
+      const pos: LatLng = { lat: fix.lat, lng: fix.lng };
+      const region = regionFor(pos);
+      setLocation((cur) => {
+        // Still in the same neighbourhood: keep its name while the new street name is looked up.
+        if (cur.source === 'gps' && haversineM(cur.coords, pos) < 300) return { ...cur, coords: pos, region, permission, accuracyM: fix.accuracyM };
+        const near = nearestArea(pos, region)?.name ?? '';
+        return { coords: pos, label: near, region, city: cityFor(pos, near).city, source: 'gps', permission, accuracyM: fix.accuracyM, approximate: cur.approximate };
+      });
+      const last = labelledAt.current;
+      if (!last || haversineM(last, pos) > 150 || locationRef.current.source !== 'gps') void labelGps(pos);
+    },
+    [labelGps]
+  );
+
+  // Live GPS while the app is on screen, so the position (and every distance) follows the user.
+  const stopWatch = useRef<(() => void) | null>(null);
+  const watchToken = useRef(0);
+  const stopWatching = useCallback(() => {
+    watchToken.current++;
+    stopWatch.current?.();
+    stopWatch.current = null;
+  }, []);
+  const startWatching = useCallback(async () => {
+    if (stopWatch.current) return;
+    const token = ++watchToken.current;
+    stopWatch.current = () => {};
+    const stop = await watchPosition((p) => {
+      // An area picked by hand stays until the user taps "use my location" again.
+      if (locationRef.current.source === 'gps') applyGps(p, 'granted');
+    });
+    if (watchToken.current !== token) stop();
+    else stopWatch.current = stop;
+  }, [applyGps]);
+
+  const resolveLocation = useCallback(
+    async (permission: PermissionState, area?: string, savedRegion?: RegionId, point?: Settings['point']) => {
+      const chosen: Area | undefined = findArea(area, savedRegion) ?? (area && point ? { name: area, nameUr: area, lat: point.lat, lng: point.lng, city: point.city ?? '' } : undefined);
+      if (permission === 'granted') {
+        // The phone's last reading shows at once; the exact GPS fix replaces it a moment later.
+        const quick = await lastKnownPosition();
+        if (quick) applyGps(quick, permission);
+        const pos = await currentPosition();
+        if (pos) applyGps(pos, permission);
+        if (pos || quick) {
+          void startWatching();
+          const approximate = await approximateOnly();
+          setLocation((cur) => (cur.source === 'gps' ? { ...cur, approximate } : cur));
+          return;
+        }
+      }
+      if (chosen) setLocation(areaLocation(chosen, 'area', permission));
+      else setLocation(defaultLocation(permission, savedRegion));
+    },
+    [applyGps, startWatching]
+  );
 
   // Load saved settings, favourites and session once.
   useEffect(() => {
@@ -190,13 +272,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  // Upload queued events when the app goes to the background.
+  // In the background: upload queued events and stop GPS. Back on screen: find the user's exact position
+  // again (they may have moved), unless they picked an area by hand, and pick up any app update.
+  const refreshRef = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
+    const openedAt = Date.now();
+    void checkForUpdate(openedAt);
     const sub = RNAppState.addEventListener('change', (state) => {
-      if (state !== 'active') void tracker.flush();
+      if (state !== 'active') {
+        void tracker.flush();
+        stopWatching();
+        return;
+      }
+      if (locationRef.current.source !== 'area') void refreshRef.current();
+      void checkForUpdate(openedAt);
     });
-    return () => sub.remove();
-  }, []);
+    return () => {
+      sub.remove();
+      stopWatching();
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+    };
+  }, [stopWatching]);
 
   const t = useCallback((key: StringKey, vars?: Record<string, string | number>) => translate(settings.lang, key, vars), [settings.lang]);
 
@@ -215,6 +311,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const permission = await getPermission();
     await resolveLocation(permission, settingsRef.current.area, settingsRef.current.region, settingsRef.current.point);
   }, [resolveLocation]);
+
+  useEffect(() => {
+    refreshRef.current = refreshLocation;
+  }, [refreshLocation]);
 
   const enableLocation = useCallback(async () => {
     const permission = await requestPermission();

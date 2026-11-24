@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AreaPicker, BudgetChips, CategoryTiles } from '@/components/Controls';
 import { PlaceCard } from '@/components/PlaceCards';
 import { Banner, Button, FadeIn, PressScale, PulseDot, SectionTitle, Skeleton, Txt } from '@/components/ui';
 import { useNearby } from '@/hooks/useNearby';
-import { applyFilters, sortPlaces } from '@/lib/filters';
+import { applyFilters, sortByRoad, sortPlaces } from '@/lib/filters';
+import { useRoadRoutes } from '@/hooks/useRoadRoutes';
 import { greetingKey, type StringKey } from '@/lib/i18n';
 import { cityName, localAreaName, NEARBY_COLLECTIONS, regionById, regionName } from '@/lib/regions';
 import type { Category, PriceBand } from '@/lib/types';
@@ -16,6 +17,13 @@ import { colors, radius } from '@/theme';
 
 
 const NEAR_RADIUS = 3000;
+
+/** "Street 30, Bahria Town Phase-8": skips empty and repeated parts. */
+function joinPlace(parts: (string | undefined)[], lang: 'en' | 'ur'): string {
+  const out: string[] = [];
+  for (const p of parts) if (p && !out.some((o) => o.toLowerCase() === p.toLowerCase())) out.push(p);
+  return out.join(lang === 'ur' ? '، ' : ', ');
+}
 
 export default function Home() {
   const insets = useSafeAreaInsets();
@@ -31,10 +39,12 @@ export default function Home() {
   const [areaOpen, setAreaOpen] = useState(false);
   const nearby = useNearby(location.coords, NEAR_RADIUS, category);
 
-  const near = useMemo(
+  const closest = useMemo(
     () => sortPlaces(applyFilters(nearby.places, { category, maxBand: budget }, location.coords), 'distance').slice(0, 12),
     [nearby.places, category, budget, location.coords]
   );
+  const trip = useRoadRoutes(location.coords, closest);
+  const near = sortByRoad(closest, trip);
 
   const openSearch = (params: Record<string, string> = {}) => router.push({ pathname: '/search', params: { category, ...(budget ? { band: String(budget) } : {}), ...params } });
 
@@ -48,13 +58,15 @@ export default function Home() {
       <FadeIn style={styles.topRow}>
         <PressScale onPress={() => setAreaOpen(true)} accessibilityRole="button" accessibilityLabel={t('changeArea')} style={styles.locRow} testID="location-button">
           <PulseDot />
-          <View>
-            <Txt size={12} color={colors.muted} w="medium">
-              {t('youreIn')}
+          <View style={{ flexShrink: 1 }}>
+            <Txt size={12} color={colors.muted} w="medium" testID="location-accuracy">
+              {location.source === 'gps' && location.accuracyM && !location.approximate
+                ? `${t('youreIn')} · ${t('accurateTo', { m: Math.max(1, Math.round(location.accuracyM)) })}`
+                : t('youreIn')}
             </Txt>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Txt w="bold" size={15} numberOfLines={1} testID="location-label">
-                {!city || areaName.toLowerCase() === city.toLowerCase() ? areaName : lang === 'ur' ? `${areaName}، ${city}` : `${areaName}, ${city}`}
+              <Txt w="bold" size={15} numberOfLines={2} style={{ flexShrink: 1 }} testID="location-label">
+                {joinPlace(location.source === 'gps' && location.spot ? [location.spot, areaName] : [areaName, city], lang)}
               </Txt>
               <Ionicons name="chevron-down" size={16} color={colors.ink} />
             </View>
@@ -65,7 +77,12 @@ export default function Home() {
         </PressScale>
       </FadeIn>
 
-      {location.source === 'gps' && !location.region ? (
+      {location.source === 'gps' && location.approximate ? (
+        // Android "Precise" off: the phone only says the user is somewhere within a few km.
+        <PressScale onPress={() => void Linking.openSettings().catch(() => {})} accessibilityRole="button" testID="approximate-banner">
+          <Banner text={`${t('approximateOnly')} →`} />
+        </PressScale>
+      ) : location.source === 'gps' && !location.region ? (
         // A city we haven't added yet: places still come, live from OpenStreetMap, around the real position.
         <View testID="city-coming-soon">
           <Banner text={t('cityComingSoon', { city: city || areaName })} />
@@ -165,7 +182,7 @@ export default function Home() {
         ) : near.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingHorizontal: 20, paddingBottom: 4 }} style={{ marginHorizontal: -20 }}>
             {near.map((p) => (
-              <PlaceCard key={p.id} place={p} distanceM={p.distanceM} />
+              <PlaceCard key={p.id} place={p} trip={trip(p)} />
             ))}
           </ScrollView>
         ) : (
@@ -173,7 +190,7 @@ export default function Home() {
             <Txt w="bold" size={15}>
               {t('noResultsTitle')}
             </Txt>
-            <Button label={t('searchAllKarachi')} variant="outline" onPress={() => openSearch({ radius: '25000' })} style={{ height: 44 }} />
+            <Button label={t('searchAllKarachi')} variant="outline" onPress={() => openSearch({ radius: '50000' })} style={{ height: 44 }} />
           </View>
         )}
       </FadeIn>
@@ -183,7 +200,7 @@ export default function Home() {
         {collections.map((c, i) => (
           <PressScale
             key={c.key}
-            onPress={() => router.push({ pathname: '/search', params: { q: c.query, category: c.category, radius: '25000' } })}
+            onPress={() => router.push({ pathname: '/search', params: { q: c.query, category: c.category } })}
             accessibilityRole="button"
             accessibilityLabel={lang === 'ur' ? c.titleUr : c.title}
             testID={`collection-${c.key}`}
@@ -213,7 +230,7 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  locRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  locRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1, marginRight: 12 },
   eventsBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   search: { height: 56, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: '#E6DFD3', flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 18, paddingRight: 7 },
   searchBtn: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.sea, alignItems: 'center', justifyContent: 'center' },

@@ -8,6 +8,7 @@ import { Tracker } from '@/lib/tracking';
 import type { Place } from '@/lib/types';
 import { PlacesService } from '@/services/placesService';
 import { DEFAULT_PLANNER_SETTINGS } from '@/lib/fares';
+import { haversineM } from '@/lib/geo';
 import { planDay, swapStop, type Interest } from '@/lib/planner';
 import { mergeGoogle } from '@/lib/google';
 
@@ -246,6 +247,37 @@ describe('stress: day planner', () => {
       expect(Number.isFinite(plan.total)).toBe(true);
       expect(new Set(plan.stops.map((x) => x.place.id)).size).toBe(plan.stops.length);
       for (let k = 1; k < plan.stops.length; k++) expect(plan.stops[k].arrive).toBeGreaterThanOrEqual(plan.stops[k - 1].leave);
+    }
+  });
+
+  it('in 200 random days, meals always stay close and junk "sights" never appear', () => {
+    const places = cityOf(3000);
+    // Some junk that OpenStreetMap really lists as attractions or restaurants.
+    const junk: Place[] = ['DHA 5 Gate 1', 'Hub Commercial Roundabout', 'Riverside View South Block', 'PARK SECTOR-B'].map((name, i) => ({
+      id: `junk${i}`, name, category: 'visit', kind: i === 3 ? 'park' : 'historic', lat: F7.lat + 0.001 * i, lng: F7.lng + 0.001, source: 'osm', free: true,
+    }) as Place);
+    junk.push({ id: 'mess', name: 'New Mess Hall', category: 'eat', kind: 'restaurant', lat: F7.lat + 0.0005, lng: F7.lng, priceBand: 2, source: 'osm' } as Place);
+    const all = [...places, ...junk];
+    const limit: Record<string, number> = { breakfast: 5000, snack: 3000, lunch: 8000, dinner: 8000 };
+    const rand = rng(21);
+    const transports = ['ride', 'rickshaw', 'bike_ride', 'own_car', 'own_bike', 'walk_bus'] as const;
+    for (let i = 0; i < 200; i++) {
+      const start = { lat: F7.lat + (rand() - 0.5) * 0.1, lng: F7.lng + (rand() - 0.5) * 0.1 };
+      const inp = input({
+        start,
+        people: 1 + Math.floor(rand() * 6),
+        budget: 1000 + Math.floor(rand() * 30000),
+        startMin: (7 + Math.floor(rand() * 6)) * 60,
+        endMin: (18 + Math.floor(rand() * 5)) * 60,
+        transport: transports[i % transports.length],
+      });
+      const plan = planDay(inp, all);
+      let prev = start;
+      for (const s of plan.stops) {
+        if (s.slot !== 'sight') expect(haversineM(prev, s.place)).toBeLessThanOrEqual(limit[s.slot]);
+        expect(s.place.id.startsWith('junk') || s.place.id === 'mess').toBe(false);
+        prev = s.place;
+      }
     }
   });
 });

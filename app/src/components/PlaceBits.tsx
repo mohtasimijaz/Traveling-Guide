@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { formatDistance, estimateMinutes, formatMinutes, suggestedMode } from '@/lib/geo';
+import { formatDistance, formatMinutes } from '@/lib/geo';
+import type { RoadInfo } from '@/lib/route';
 import { hoursStatus } from '@/lib/openingHours';
 import { cityById, cityName, cityNeedsLabel, localAreaName } from '@/lib/regions';
 import { hasPrices, priceLabel } from '@/lib/price';
@@ -52,9 +53,15 @@ export function HoursLine({ place, now }: { place: Place; now?: Date }) {
   );
 }
 
-export function distanceText(place: Place, distanceM: number, t: ReturnType<typeof useApp>['t']): string {
-  const mode = suggestedMode(distanceM);
-  return `${formatDistance(distanceM)} · ${formatMinutes(estimateMinutes(distanceM, mode))} ${t(mode === 'walk' ? 'walk' : 'drive')}`;
+/**
+ * "1.0 km · 14 min walk" along the real roads. While the road is being measured it says so, and if no
+ * routing server answers, the straight-line figure is clearly marked as one.
+ */
+export function distanceText(info: RoadInfo, t: ReturnType<typeof useApp>['t']): string {
+  if (info.kind === 'loading') return t('checkingRoute');
+  const how = `${formatMinutes(info.minutes)} ${t(info.mode === 'walk' ? 'walk' : 'drive')}`;
+  if (info.kind === 'road') return `${formatDistance(info.distanceM)} · ${how}`;
+  return `${formatDistance(info.distanceM)} (${t('straightLine')}) · ~${how}`;
 }
 
 /** Real photo when we have one, otherwise the category illustration. */

@@ -7,15 +7,22 @@ import { CATEGORIES, SearchField } from '@/components/Controls';
 import { PlaceRow } from '@/components/PlaceCards';
 import { Banner, Button, Chip, EmptyState, IconButton, PressScale, Skeleton, Txt } from '@/components/ui';
 import { useNearby } from '@/hooks/useNearby';
-import { applyFilters, dedupePlaces, sortPlaces, type RankedPlace } from '@/lib/filters';
+import { applyFilters, dedupePlaces, sortByRoad, sortPlaces, withinByRoad, type RankedPlace } from '@/lib/filters';
+import { useRoadRoutes } from '@/hooks/useRoadRoutes';
+import { useStableCenter } from '@/hooks/useStableCenter';
 import type { StringKey } from '@/lib/i18n';
 import { bandLabel } from '@/lib/price';
 import type { Category, Place, PriceBand, SortKey } from '@/lib/types';
 import { placesService } from '@/services/places';
+import { nearbyLimit } from '@/services/placesService';
 import { useApp } from '@/state/AppContext';
 import { colors } from '@/theme';
 
-const RADII = [1000, 3000, 5000, 10000, 25000];
+const RADII = [1000, 3000, 5000, 10000, 25000, 50000];
+/** Browsing without a chosen distance shows what is within 3 km. */
+const DEFAULT_RADIUS = 3000;
+/** The most places one list shows: what the database returns for one area at most. */
+const LIST_MAX = 500;
 const SORTS: SortKey[] = ['distance', 'price', 'rating', 'relevance'];
 
 const parseCategory = (v: unknown): Category | undefined => (CATEGORIES.includes(v as Category) ? (v as Category) : undefined);
@@ -32,7 +39,8 @@ export default function SearchScreen() {
   const [debounced, setDebounced] = useState(query);
   const [category, setCategory] = useState<Category | undefined>(parseCategory(params.category));
   const [band, setBand] = useState<PriceBand | undefined>(parseBand(params.band));
-  const [radius, setRadius] = useState<number>(RADII.includes(Number(params.radius)) ? Number(params.radius) : 3000);
+  // The distance the user picked, or null for none yet: browsing then shows 3 km, a typed search the whole region.
+  const [picked, setPicked] = useState<number | null>(RADII.includes(Number(params.radius)) ? Number(params.radius) : null);
   const [openNow, setOpenNow] = useState(false);
   const [sort, setSort] = useState<SortKey>(params.q ? 'relevance' : 'distance');
   // Results are stored with the query they answer, so "searching" is simply "answer is for another query".
@@ -44,14 +52,17 @@ export default function SearchScreen() {
     return () => clearTimeout(id);
   }, [query]);
 
-  const nearby = useNearby(location.coords, Math.min(radius, 10000), category);
+  const anyDistance = picked === null && !!debounced;
+  const radius = picked ?? DEFAULT_RADIUS;
+  const nearby = useNearby(location.coords, radius, category);
 
+  const searchCenter = useStableCenter(location.coords);
   // Free-text search across the user's region (database + OpenStreetMap search).
   useEffect(() => {
     if (!debounced) return;
     const controller = new AbortController();
     placesService
-      .search(debounced, location.coords, controller.signal)
+      .search(debounced, searchCenter, controller.signal)
       .then((r) => {
         if (!controller.signal.aborted) setAnswer({ query: debounced, places: r, failed: false });
       })
@@ -59,22 +70,27 @@ export default function SearchScreen() {
         if (!controller.signal.aborted) setAnswer({ query: debounced, places: [], failed: true });
       });
     return () => controller.abort();
-  }, [debounced, location.coords]);
+  }, [debounced, searchCenter]);
 
   const searching = !!debounced && answer.query !== debounced;
   const remote = useMemo(() => (debounced && answer.query === debounced ? answer.places : []), [answer, debounced]);
   const searchFailed = !!debounced && answer.query === debounced && answer.failed;
 
-  const results: RankedPlace[] = useMemo(() => {
+  // The distance chip always says what is applied: a distance, or "Any distance" for a typed search.
+  const useRadius = !anyDistance;
+  const ranked: RankedPlace[] = useMemo(() => {
     const pool = debounced ? dedupePlaces([...remote, ...nearby.places]) : nearby.places;
-    // With a query we search the whole region unless the user picked a distance on purpose.
-    const useRadius = !debounced || radius !== 3000;
     const filtered = applyFilters(pool, { category, maxBand: band, openNow, query: debounced, radiusM: useRadius ? radius : undefined }, location.coords);
-    return sortPlaces(filtered, sort).slice(0, 200);
-  }, [debounced, remote, nearby.places, category, band, openNow, radius, sort, location.coords]);
+    return sortPlaces(filtered, sort).slice(0, LIST_MAX);
+  }, [debounced, remote, nearby.places, category, band, openNow, radius, useRadius, sort, location.coords]);
+  const trip = useRoadRoutes(location.coords, ranked);
+  // The distance limit is measured along the roads, like the distance on each card.
+  const limited = useRadius ? withinByRoad(ranked, radius, trip) : { shown: ranked, pending: 0 };
+  const results = sort === 'distance' ? sortByRoad(limited.shown, trip) : limited.shown;
+  const widerRadius = RADII.find((r) => r > radius);
 
   // With a query, search results stand on their own: don't wait for the (possibly slow) nearby list.
-  const loading = debounced ? searching && !results.length : nearby.loading && !nearby.places.length;
+  const loading = (debounced ? searching && !results.length : nearby.loading && !nearby.places.length) || (!results.length && limited.pending > 0);
 
   useEffect(() => {
     if (!debounced || searching || lastTracked.current === debounced) return;
@@ -82,7 +98,11 @@ export default function SearchScreen() {
     track('search', { query: debounced, payload: { results: results.length, category: category ?? null } });
   }, [debounced, searching, results.length, category, track]);
 
-  const nextRadius = () => setRadius(RADII[(RADII.indexOf(radius) + 1) % RADII.length]);
+  // 1 → 3 → 5 → 10 → 25 → 50 km, then back to 1 km (or to "Any distance" for a typed search).
+  const nextRadius = () => {
+    if (anyDistance) return setPicked(RADII[0]);
+    setPicked(RADII.find((r) => r > radius) ?? (debounced ? null : RADII[0]));
+  };
   const nextSort = () => setSort(SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length]);
   const nextBand = () => setBand(band === undefined ? 1 : band === 4 ? undefined : ((band + 1) as PriceBand));
 
@@ -101,12 +121,14 @@ export default function SearchScreen() {
         {category !== 'need' && category !== 'visit' ? (
           <Chip label={band ? bandLabel(band, category ?? 'eat', lang) : t('anyBudget')} selected={!!band} onPress={nextBand} testID="filter-budget" />
         ) : null}
-        <Chip label={t('withinKm', { km: radius / 1000 })} selected={radius !== 3000} onPress={nextRadius} testID="filter-radius" />
+        <Chip label={anyDistance ? t('anyDistance') : t('withinKm', { km: radius / 1000 })} selected={picked !== null} onPress={nextRadius} testID="filter-radius" />
         <Chip label={t('openNow')} selected={openNow} onPress={() => setOpenNow(!openNow)} testID="filter-open" />
       </ScrollView>
       <View style={styles.countRow}>
         <Txt size={14} color={colors.muted} testID="result-count">
-          {debounced ? t('placesFound', { count: results.length }) : t('placesWithin', { count: results.length, km: radius / 1000 })}
+          {debounced
+            ? t(results.length === 1 ? 'onePlaceFound' : 'placesFound', { count: results.length })
+            : t(results.length === 1 ? 'onePlaceWithin' : nearby.places.length >= nearbyLimit(radius) ? 'manyPlacesWithin' : 'placesWithin', { count: results.length, km: radius / 1000 })}
         </Txt>
         <PressScale onPress={nextSort} accessibilityRole="button" style={styles.sortBtn} testID="sort">
           <Txt w="bold" size={13}>
@@ -125,7 +147,7 @@ export default function SearchScreen() {
       <FlatList
         data={loading ? [] : results}
         keyExtractor={(p) => p.id}
-        renderItem={({ item }) => <PlaceRow place={item} distanceM={item.distanceM} />}
+        renderItem={({ item }) => <PlaceRow place={item} trip={trip(item)} />}
         ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
         ListHeaderComponent={header}
         ListEmptyComponent={
@@ -137,6 +159,18 @@ export default function SearchScreen() {
             </View>
           ) : nearby.error && (searchFailed || !debounced) ? (
             <EmptyState icon="cloud-offline-outline" title={t('errorTitle')} body={t('errorBody')} action={<Button label={t('retry')} onPress={nearby.reload} testID="retry" />} />
+          ) : useRadius && widerRadius ? (
+            <EmptyState
+              icon="navigate-circle-outline"
+              title={t('noneWithinTitle', { km: radius / 1000 })}
+              body={t('noneWithinBody', { km: radius / 1000 })}
+              action={
+                <View style={{ gap: 10, alignSelf: 'stretch' }}>
+                  <Button label={t('searchWithinKm', { km: widerRadius / 1000 })} icon="expand-outline" onPress={() => setPicked(widerRadius)} testID="widen-radius" />
+                  <Button label={t('addMissingPlace')} variant="outline" onPress={() => router.push('/add-place')} />
+                </View>
+              }
+            />
           ) : (
             <EmptyState
               icon="search-outline"
@@ -144,7 +178,7 @@ export default function SearchScreen() {
               body={t('noResultsBody')}
               action={
                 <View style={{ gap: 10, alignSelf: 'stretch' }}>
-                  <Button label={t('searchAllKarachi')} onPress={() => setRadius(25000)} testID="widen" />
+                  {debounced && !anyDistance ? <Button label={t('searchAllKarachi')} onPress={() => setPicked(null)} testID="widen" /> : null}
                   <Button label={t('addMissingPlace')} variant="outline" onPress={() => router.push('/add-place')} />
                 </View>
               }

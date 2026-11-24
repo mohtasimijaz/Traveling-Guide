@@ -11,6 +11,8 @@ export interface PhotonFeature {
     osm_type?: 'N' | 'W' | 'R';
     osm_key?: string;
     osm_value?: string;
+    /** "house", "street", "locality", "district"... */
+    type?: string;
     name?: string;
     street?: string;
     housenumber?: string;
@@ -37,7 +39,8 @@ export function photonSearchUrl(base: string, query: string, near: LatLng, limit
 }
 
 export function photonReverseUrl(base: string, p: LatLng): string {
-  return `${base}/reverse?lat=${p.lat.toFixed(5)}&lon=${p.lng.toFixed(5)}&limit=1`;
+  // English names, so areas come back as "Bahria Town Phase-8" rather than only in Urdu script.
+  return `${base}/reverse?lat=${p.lat.toFixed(5)}&lon=${p.lng.toFixed(5)}&limit=1&lang=en`;
 }
 
 /** Converts Photon search results into places. Unlistable results (roads, cities) are dropped. */
@@ -83,6 +86,21 @@ export function photonAreaLabel(json: unknown): string | null {
   const props = (json as { features?: PhotonFeature[] } | null)?.features?.[0]?.properties;
   if (!props) return null;
   return latin(props.district) || latin(props.locality) || props.name || null;
+}
+
+/**
+ * The exact spot from a Photon reverse-geocode response: the street the user is on ("Street 30") or the
+ * named block or place they are in ("Linear Commercial"). Null when the map has no name there.
+ */
+export function photonSpot(json: unknown): string | null {
+  const props = (json as { features?: PhotonFeature[] } | null)?.features?.[0]?.properties;
+  if (!props) return null;
+  const raw = latin(props.type === 'house' ? props.street || props.name : props.name);
+  const spot = raw?.replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!spot) return null;
+  const area = photonAreaLabel(json);
+  if (area && spot.toLowerCase() === area.toLowerCase()) return null;
+  return spot.charAt(0).toUpperCase() + spot.slice(1);
 }
 
 /** The city name in a Photon reverse-geocode response ("Lahore"), for cities we haven't listed yet. */

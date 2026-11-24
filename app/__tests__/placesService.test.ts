@@ -95,6 +95,28 @@ describe('PlacesService.nearby', () => {
   });
 });
 
+describe('inside our cities the database is the answer', () => {
+  it('an empty database answer there means "nothing here", at once, without the slow free map servers', async () => {
+    const fetchJson = jest.fn(() => new Promise(() => {})); // a busy map server that never answers
+    const svc = new PlacesService({ fetchJson: fetchJson as any, getSupabase: () => fakeSupabase({ nearby: [] }), overpassEndpoints: ['o1'], photonUrl: 'p', covered: () => true });
+    const r = await svc.nearby({ center: SADDAR, radiusM: 3000, category: 'eat' });
+    expect(r.places).toEqual([]);
+    expect(fetchJson).not.toHaveBeenCalled();
+  });
+
+  it('a city not added yet still uses the live map', async () => {
+    const fetchJson = jest.fn(async () => overpassJson(['Live Place']));
+    const svc = new PlacesService({ fetchJson: fetchJson as any, getSupabase: () => fakeSupabase({ nearby: [] }), overpassEndpoints: ['o1'], photonUrl: 'p', covered: () => false });
+    expect((await svc.nearby({ center: SADDAR, radiusM: 3000 })).places.map((p) => p.name)).toEqual(['Live Place']);
+  });
+
+  it('when the database is unreachable, the live map is still the fallback inside our cities', async () => {
+    const fetchJson = jest.fn(async () => overpassJson(['Live Place']));
+    const svc = new PlacesService({ fetchJson: fetchJson as any, getSupabase: () => fakeSupabase({ nearbyError: true }), overpassEndpoints: ['o1'], photonUrl: 'p', covered: () => true, retryDelayMs: 0 });
+    expect((await svc.nearby({ center: SADDAR, radiusM: 3000 })).places.map((p) => p.name)).toEqual(['Live Place']);
+  });
+});
+
 describe('PlacesService.search', () => {
   const photon = {
     features: [{ geometry: { coordinates: [67.03, 24.87] }, properties: { osm_id: 77, osm_type: 'N', osm_key: 'amenity', osm_value: 'restaurant', name: 'Hidden Gem Nihari' } }],

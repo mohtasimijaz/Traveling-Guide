@@ -61,6 +61,49 @@ export function weightedRating(p: Place): number {
   return (p.ratingAvg * count + prior * weight) / (count + weight);
 }
 
+/**
+ * Nearest first by the real road distance where it is known (straight line x 1.35 where it isn't yet),
+ * so a place across a canal doesn't come before one down the street. Places with unknown hours stay
+ * after the open ones.
+ */
+export function sortByRoad<T extends RankedPlace>(list: T[], trip: (p: T) => { kind: string; distanceM: number }): T[] {
+  const along = (p: T) => {
+    const info = trip(p);
+    return info.kind === 'road' ? info.distanceM : p.distanceM * 1.35;
+  };
+  return [...list].sort((a, b) => Number(!!a.maybeClosed) - Number(!!b.maybeClosed) || along(a) - along(b));
+}
+
+export interface RoadLimit<T> {
+  /** Places within the limit by road (or very likely to be, while the road is still being measured). */
+  shown: T[];
+  /** Near the limit and not measured yet: hidden until the road distance is known. */
+  pending: number;
+}
+
+/**
+ * "Within 5 km" means 5 km along the roads, the distance the card shows, not as the crow flies.
+ * Places measured beyond the limit are left out. A place still being measured is shown only when
+ * even a winding road would keep it inside the limit, so the list never shows a place and then
+ * drops it a second later.
+ */
+export function withinByRoad<T extends RankedPlace>(list: T[], limitM: number, trip: (p: T) => { kind: string; distanceM: number }): RoadLimit<T> {
+  const shown: T[] = [];
+  let pending = 0;
+  for (const p of list) {
+    const info = trip(p);
+    if (info.kind === 'road') {
+      if (info.distanceM <= limitM) shown.push(p);
+    } else if (info.kind === 'loading' && p.distanceM * 1.35 > limitM) {
+      pending++;
+    } else {
+      // Routing failed: the card says "(straight line)", and the straight line is inside the limit.
+      shown.push(p);
+    }
+  }
+  return { shown, pending };
+}
+
 export function sortPlaces<T extends RankedPlace>(list: T[], key: SortKey): T[] {
   const copy = [...list];
   const byDistance = (a: T, b: T) => a.distanceM - b.distanceM;

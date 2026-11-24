@@ -76,8 +76,18 @@ export const DEFAULT_KM_PER_LITRE: Record<'own_car' | 'own_bike', number> = { ow
 
 export const isOwnVehicle = (t: Transport): t is 'own_car' | 'own_bike' => t === 'own_car' || t === 'own_bike';
 
-/** Roads wind; this turns straight-line distance into an on-road estimate. */
+/**
+ * Roads wind; this turns straight-line distance into an on-road estimate until the real road
+ * distance has been measured (gated housing societies often make trips 1.5-2x the straight line).
+ */
 export const ROAD_FACTOR = 1.35;
+
+/** A leg measured along the real roads by the routing server. */
+export interface RoadLeg {
+  km: number;
+  /** Driving time, traffic included. */
+  minutes: number;
+}
 /** Up to this far people walk, whatever transport they chose. */
 export const WALK_MAX_M = 900;
 
@@ -95,7 +105,9 @@ export function fuelCost(roadKm: number, kmPerLitre: number, petrolPerLitre: num
 export interface Leg {
   /** Straight-line metres between the two points. */
   distanceM: number;
+  /** Kilometres on the road: measured when `measured`, otherwise estimated from the straight line. */
   roadKm: number;
+  measured: boolean;
   minutes: number;
   /** How this leg is actually travelled: short hops are walked. */
   mode: Transport | 'walk';
@@ -106,16 +118,28 @@ export interface Leg {
 
 const round10 = (n: number) => Math.round(n / 10) * 10;
 
-/** Cost and time of one leg for the whole group. */
-export function legFor(distanceM: number, transport: Transport, people: number, s: PlannerSettings, kmPerLitre?: number): Leg {
-  const roadKm = Math.max(0, distanceM / 1000) * ROAD_FACTOR;
+/**
+ * Cost and time of one leg for the whole group. With `road` (measured along the real roads) fares and
+ * fuel use the real kilometres; without it, the straight line times `roadFactor`.
+ */
+export function legFor(
+  distanceM: number,
+  transport: Transport,
+  people: number,
+  s: PlannerSettings,
+  kmPerLitre?: number,
+  road?: RoadLeg | null,
+  roadFactor: number = ROAD_FACTOR
+): Leg {
+  const measured = !!road && Number.isFinite(road.km) && road.km >= 0;
+  const roadKm = measured ? road!.km : Math.max(0, distanceM / 1000) * roadFactor;
   if (distanceM <= WALK_MAX_M) {
-    return { distanceM, roadKm, minutes: estimateMinutes(distanceM, 'walk'), mode: 'walk', cost: 0, vehicles: 0 };
+    return { distanceM, roadKm, measured, minutes: estimateMinutes(distanceM, 'walk'), mode: 'walk', cost: 0, vehicles: 0 };
   }
   const n = Math.max(1, Math.floor(people));
   const vehicles = vehiclesNeeded(transport, n);
   let cost: number;
-  let minutes = estimateMinutes(distanceM, 'drive');
+  let minutes = measured && Number.isFinite(road!.minutes) && road!.minutes > 0 ? Math.round(road!.minutes) : estimateMinutes(distanceM, 'drive');
   switch (transport) {
     case 'ride':
       cost = vehicles * (s.rideCarBase + s.rideCarPerKm * roadKm);
@@ -132,12 +156,12 @@ export function legFor(distanceM: number, transport: Transport, people: number, 
       break;
     case 'walk_bus':
       // Up to ~2 km people walk; beyond that a bus or metro ticket each, plus some waiting.
-      if (distanceM <= 2000) return { distanceM, roadKm, minutes: estimateMinutes(distanceM, 'walk'), mode: 'walk', cost: 0, vehicles: 0 };
+      if (distanceM <= 2000) return { distanceM, roadKm, measured, minutes: estimateMinutes(distanceM, 'walk'), mode: 'walk', cost: 0, vehicles: 0 };
       cost = n * s.busFare;
       minutes = Math.round(minutes * 1.5) + 10;
       break;
   }
-  return { distanceM, roadKm, minutes, mode: transport, cost: round10(cost), vehicles };
+  return { distanceM, roadKm, measured, minutes, mode: transport, cost: round10(cost), vehicles };
 }
 
 /** Warns when the group doesn't fit in one vehicle. */

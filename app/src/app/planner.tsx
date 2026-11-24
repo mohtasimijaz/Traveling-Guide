@@ -1,30 +1,48 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AreaPicker, inputStyle } from '@/components/Controls';
 import { placeWhere } from '@/components/PlaceBits';
+import { TimePickerSheet } from '@/components/TimePickerSheet';
 import { Banner, Button, Chip, FadeIn, IconButton, PressScale, Skeleton, Txt } from '@/components/ui';
-import { capacityWarning, DEFAULT_KM_PER_LITRE, DEFAULT_PLANNER_SETTINGS, isOwnVehicle, TRANSPORTS, type Leg, type PlannerSettings, type Transport } from '@/lib/fares';
-import { formatMinutes } from '@/lib/geo';
+import { capacityWarning, DEFAULT_KM_PER_LITRE, DEFAULT_PLANNER_SETTINGS, isOwnVehicle, ROAD_FACTOR, TRANSPORTS, type Leg, type PlannerSettings, type Transport } from '@/lib/fares';
+import { formatDistance, formatMinutes } from '@/lib/geo';
 import type { StringKey } from '@/lib/i18n';
 import { googleMapsDirectionsUrl } from '@/lib/navigation';
 import { formatClock } from '@/lib/openingHours';
-import { ceil100, INTERESTS, planDay, planText, swapStop, type Interest, type Plan, type PlanInput, type SlotKind } from '@/lib/planner';
+import { DAY_MIN, endsNextDay, fitEnd, fromIsoDay, initialStart, isoDay, nowMinutes, planDate, relativeDay, resolveEnd, shortDate, type PlanDay } from '@/lib/planTime';
+import { applyRoads, ceil100, costItems, INTERESTS, learnRoadFactor, planDay, planText, swapStop, tripPoints, type CostKind, type Interest, type Plan, type PlanInput, type SlotKind } from '@/lib/planner';
 import { formatRs } from '@/lib/price';
 import { localAreaName } from '@/lib/regions';
 import { placesService } from '@/services/places';
 import { deletePlan, loadPlans, savePlan, type PlanForm, type SavedPlan } from '@/services/plans';
+import { routes } from '@/services/route';
 import { loadPlannerSettings } from '@/services/settings';
 import { useApp } from '@/state/AppContext';
 import { colors, radius } from '@/theme';
 
 const START_HOURS = [8, 10, 12, 14, 16];
 const END_HOURS = [15, 18, 20, 21, 22, 23];
+const END_PRESETS = END_HOURS.map((h) => h * 60);
 const BUDGET_PRESETS = [2000, 5000, 10000, 20000];
 const MAX_PEOPLE = 20;
 const RADIUS_M = 9000;
+/** The user's own fuel average per vehicle, remembered for next time. */
+const KMPL_KEY = 'kg.kmpl.v1';
+type KmplStore = Partial<Record<'own_car' | 'own_bike', string>>;
+
+const sameStops = (a: Plan, b: Plan) => a.stops.length === b.stops.length && a.stops.every((s, i) => s.place.id === b.stops[i].place.id);
+
+/** Re-costs a day with every leg measured along the real roads; keeps the estimate if no server answers. */
+async function measured(input: PlanInput, plan: Plan): Promise<Plan> {
+  const points = tripPoints(input, plan);
+  if (!points.length) return plan;
+  const legs = await routes.tripLegs(points);
+  return legs ? applyRoads(input, plan, legs) : plan;
+}
 const SLOT_ICON: Record<SlotKind, keyof typeof Ionicons.glyphMap> = {
   breakfast: 'cafe',
   lunch: 'restaurant',
@@ -45,8 +63,19 @@ export default function Planner() {
   const [phase, setPhase] = useState<Phase>('form');
   const [people, setPeople] = useState(1);
   const [budgetText, setBudgetText] = useState('5000');
-  const [startMin, setStartMin] = useState(10 * 60);
-  const [endMin, setEndMin] = useState(21 * 60);
+  // The clock, to the next 5 minutes; "Now" and the passed-time checks follow it.
+  const [nowMin, setNowMin] = useState(() => nowMinutes(new Date()));
+  const [day, setDay] = useState<PlanDay>(() => initialStart(nowMinutes(new Date())).day);
+  const [startChoice, setStartChoice] = useState<'now' | number>(() => initialStart(nowMinutes(new Date())).start);
+  const [endClock, setEndClock] = useState(() => {
+    const first = initialStart(nowMinutes(new Date()));
+    return fitEnd(first.start === 'now' ? nowMinutes(new Date()) : first.start, 21 * 60, END_PRESETS);
+  });
+  const [picking, setPicking] = useState<'start' | 'end' | null>(null);
+  const startMin = startChoice === 'now' ? nowMin : startChoice;
+  const endMin = resolveEnd(startMin, endClock);
+  const customStart = typeof startChoice === 'number' && !START_HOURS.includes(startChoice / 60);
+  const customEnd = !END_PRESETS.includes(endClock);
   const [startPoint, setStartPoint] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const [areaOpen, setAreaOpen] = useState(false);
   const [interests, setInterests] = useState<Interest[]>(['food', 'sights']);
@@ -57,24 +86,63 @@ export default function Planner() {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
 
+  // Planning waits for the admin's latest petrol price and fares, so fuel is never worked out from old defaults.
+  const settingsReady = useRef<Promise<PlannerSettings> | null>(null);
+  const kmplStore = useRef<KmplStore>({});
+  const measureToken = useRef(0);
   useEffect(() => {
     let alive = true;
-    loadPlannerSettings().then((s) => alive && setSettings(s));
+    const loading = loadPlannerSettings();
+    settingsReady.current = loading;
+    loading.then((s) => alive && setSettings(s));
     loadPlans().then((p) => alive && setSaved(p));
+    AsyncStorage.getItem(KMPL_KEY)
+      .then((raw) => {
+        if (raw) kmplStore.current = JSON.parse(raw) as KmplStore;
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
   }, []);
 
+  const chooseTransport = (m: Transport) => {
+    setTransport(m);
+    if (isOwnVehicle(m)) setKmplText(kmplStore.current[m] ?? '');
+  };
+
   const start = startPoint ?? { ...location.coords, label: location.label };
   const ownVehicle = isOwnVehicle(transport);
   const capacity = capacityWarning(transport, people);
-  const inputOf = (f: PlanForm): PlanInput => ({ ...f, start: f.start, date: new Date(), settings });
+  // Opening hours are checked for the plan's own day (today or tomorrow).
+  const inputOf = (f: PlanForm, s: PlannerSettings = settings): PlanInput => ({ ...f, start: f.start, date: fromIsoDay(f.date) ?? new Date(), settings: s });
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMin(nowMinutes(new Date())), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  /** A new start time; the finish moves later if the day would be under 3 hours. */
+  const chooseStart = (choice: 'now' | number) => {
+    setStartChoice(choice);
+    setEndClock((end) => fitEnd(choice === 'now' ? nowMin : choice, end, END_PRESETS));
+  };
+  const chooseDay = (d: PlanDay) => {
+    setDay(d);
+    // "Now" only makes sense today; a time already passed today only makes sense tomorrow.
+    if (d === 'tomorrow' && startChoice === 'now') chooseStart(10 * 60);
+    if (d === 'today' && typeof startChoice === 'number' && startChoice < nowMin) chooseStart('now');
+  };
+
 
   const buildForm = (): PlanForm | null => {
     const budget = Math.round(Number(budgetText.replace(/[,\s]/g, '')));
     if (!Number.isFinite(budget) || budget < 500 || budget > 10_000_000) {
       setError(t('budgetInvalid'));
+      return null;
+    }
+    if (day === 'today' && startChoice !== 'now' && startChoice < nowMin) {
+      setError(t('startPassed', { time: formatClock(startChoice) }));
       return null;
     }
     if (endMin - startMin < 180) {
@@ -88,8 +156,10 @@ export default function Planner() {
         setError(t('kmPerLitreInvalid'));
         return null;
       }
+      kmplStore.current = { ...kmplStore.current, [transport]: kmplText.trim() };
+      AsyncStorage.setItem(KMPL_KEY, JSON.stringify(kmplStore.current)).catch(() => {});
     }
-    return { start: { lat: start.lat, lng: start.lng }, startLabel: start.label, people, budget, startMin, endMin, interests, transport, kmPerLitre };
+    return { start: { lat: start.lat, lng: start.lng }, startLabel: start.label, people, budget, startMin, endMin, date: isoDay(planDate(day, new Date())), interests, transport, kmPerLitre };
   };
 
   const run = async (f: PlanForm) => {
@@ -97,11 +167,33 @@ export default function Planner() {
     setForm(f);
     setPhase('loading');
     setSavedId(null);
+    measureToken.current++;
     try {
-      const [eat, visit] = await Promise.all(
-        (['eat', 'visit'] as const).map((category) => placesService.nearby({ center: f.start, radiusM: RADIUS_M, category }))
-      );
-      const result = planDay(inputOf(f), [...eat.places, ...visit.places]);
+      const [s, eat, visit] = await Promise.all([
+        settingsReady.current ?? loadPlannerSettings(),
+        ...(['eat', 'visit'] as const).map((category) => placesService.nearby({ center: f.start, radiusM: RADIUS_M, category })),
+      ] as const);
+      const all = [...eat.places, ...visit.places];
+      const { roadFactor: _old, ...fresh } = f;
+      let input = inputOf(fresh, s);
+      let result = planDay(input, all);
+      // Measure the day along the real roads. Where roads wind more than usual (gated societies), plan
+      // again with that in mind so fuel, fares and times match what Google Maps would say.
+      const points = tripPoints(input, result);
+      const legs = points.length ? await routes.tripLegs(points) : null;
+      let usedForm: PlanForm = fresh;
+      if (legs) {
+        const factor = learnRoadFactor(result, legs, points);
+        if (factor && Math.abs(factor - ROAD_FACTOR) > 0.1) {
+          usedForm = { ...fresh, roadFactor: Math.round(factor * 100) / 100 };
+          input = inputOf(usedForm, s);
+          const again = planDay(input, all);
+          result = sameStops(again, result) ? applyRoads(input, again, legs) : await measured(input, again);
+        } else {
+          result = applyRoads(input, result, legs);
+        }
+      }
+      setForm(usedForm);
       setPlan(result);
       setPhase('result');
       track('plan_day', { payload: { people: f.people, budget: f.budget, transport: f.transport, stops: result.stops.length, fits: result.fits } });
@@ -119,7 +211,7 @@ export default function Planner() {
     if (!form) return;
     const f = { ...form, ...change };
     setBudgetText(String(f.budget));
-    setEndMin(f.endMin);
+    setEndClock(f.endMin % DAY_MIN);
     setTransport(f.transport);
     void run(f);
   };
@@ -128,7 +220,8 @@ export default function Planner() {
 
   const share = async (viaWhatsApp: boolean) => {
     if (!plan) return;
-    const text = planText(plan, { title: t('planShareTitle'), clock: formatClock, money: formatRs, label });
+    const day = fromIsoDay(form?.date);
+    const text = planText(plan, { title: day ? `${t('planShareTitle')} · ${shortDate(day)}` : t('planShareTitle'), clock: formatClock, money: formatRs, label });
     if (viaWhatsApp) {
       const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
       Linking.openURL(url).catch(() => Share.share({ message: text }).catch(() => {}));
@@ -235,20 +328,41 @@ export default function Planner() {
 
           <FadeIn delay={80} style={styles.card}>
             <Txt w="bold" size={13} color={colors.muted}>
+              {t('planDayLabel')}
+            </Txt>
+            <View style={styles.chips}>
+              <Chip label={t('dayToday')} selected={day === 'today'} onPress={() => chooseDay('today')} testID="day-today" />
+              <Chip label={t('dayTomorrow')} selected={day === 'tomorrow'} onPress={() => chooseDay('tomorrow')} testID="day-tomorrow" />
+            </View>
+            <Txt w="bold" size={13} color={colors.muted}>
               {t('timeFrom')}
             </Txt>
             <View style={styles.chips}>
-              {START_HOURS.map((h) => (
-                <Chip key={h} label={formatClock(h * 60)} selected={startMin === h * 60} onPress={() => setStartMin(h * 60)} testID={`start-${h}`} />
+              {day === 'today' ? <Chip label={t('startNow', { time: formatClock(nowMin) })} selected={startChoice === 'now'} onPress={() => chooseStart('now')} testID="start-now" /> : null}
+              {/* Today, only times still ahead are offered. */}
+              {START_HOURS.filter((h) => day === 'tomorrow' || h * 60 > nowMin).map((h) => (
+                <Chip key={h} label={formatClock(h * 60)} selected={startChoice === h * 60} onPress={() => chooseStart(h * 60)} testID={`start-${h}`} />
               ))}
+              <Chip
+                label={customStart ? formatClock(startChoice as number) : t('otherTime')}
+                selected={customStart}
+                onPress={() => setPicking('start')}
+                testID="start-custom"
+              />
             </View>
             <Txt w="bold" size={13} color={colors.muted}>
               {t('timeTo')}
             </Txt>
             <View style={styles.chips}>
               {END_HOURS.map((h) => (
-                <Chip key={h} label={formatClock(h * 60)} selected={endMin === h * 60} onPress={() => setEndMin(h * 60)} testID={`end-${h}`} />
+                <Chip key={h} label={formatClock(h * 60)} selected={endClock === h * 60} onPress={() => setEndClock(h * 60)} testID={`end-${h}`} />
               ))}
+              <Chip
+                label={customEnd ? (endsNextDay(startMin, endClock) ? t('nextDayTime', { time: formatClock(endClock) }) : formatClock(endClock)) : t('otherTime')}
+                selected={customEnd}
+                onPress={() => setPicking('end')}
+                testID="end-custom"
+              />
             </View>
             <Txt w="bold" size={13} color={colors.muted}>
               {t('startFrom')}
@@ -284,7 +398,7 @@ export default function Planner() {
             </Txt>
             <View style={styles.chips}>
               {TRANSPORTS.map((m) => (
-                <Chip key={m} label={t(`transport_${m}` as StringKey)} selected={transport === m} onPress={() => setTransport(m)} testID={`transport-${m}`} />
+                <Chip key={m} label={t(`transport_${m}` as StringKey)} selected={transport === m} onPress={() => chooseTransport(m)} testID={`transport-${m}`} />
               ))}
             </View>
             {ownVehicle ? (
@@ -337,7 +451,14 @@ export default function Planner() {
           label={label}
           saved={!!savedId}
           onSwap={(i) => {
-            setPlan(swapStop(inputOf(form), plan, i));
+            const input = inputOf(form);
+            const swapped = swapStop(input, plan, i);
+            setPlan(swapped);
+            // Re-measure the changed legs along the roads.
+            const token = ++measureToken.current;
+            void measured(input, swapped).then((m) => {
+              if (measureToken.current === token) setPlan(m);
+            });
             setSavedId(null);
           }}
           onReplan={replan}
@@ -352,6 +473,20 @@ export default function Planner() {
         onClose={() => setAreaOpen(false)}
         onPick={(a) => setStartPoint({ lat: a.lat, lng: a.lng, label: a.name })}
       />
+      {picking ? (
+        <TimePickerSheet
+          visible
+          title={t(picking === 'start' ? 'startTimeTitle' : 'finishTimeTitle')}
+          value={picking === 'start' ? startMin : endClock}
+          note={picking === 'end' ? (c) => (endsNextDay(startMin, c) ? t('nextDayNote') : null) : undefined}
+          onClose={() => setPicking(null)}
+          onDone={(c) => {
+            if (picking === 'start') chooseStart(c);
+            else setEndClock(c);
+            setPicking(null);
+          }}
+        />
+      ) : null}
     </ScrollView>
   );
 }
@@ -383,6 +518,9 @@ function PlanView({
   const cheaper = CHEAPER[form.transport];
   const inPlan = new Set(plan.stops.map((s) => s.place.id));
   const shorterEnd = form.endMin - 180 >= form.startMin + 180 ? form.endMin - 180 : null;
+  const planDay = fromIsoDay(form.date);
+  const rel = relativeDay(form.date, new Date());
+  const dayName = rel ? t(rel === 'today' ? 'dayToday' : 'dayTomorrow') : planDay ? shortDate(planDay) : t('dayToday');
 
   if (!plan.stops.length) {
     return (
@@ -392,14 +530,6 @@ function PlanView({
       </View>
     );
   }
-
-  const rows: [string, number][] = [
-    [t('cost_food'), plan.breakdown.food],
-    [t('cost_tickets'), plan.breakdown.tickets],
-    [t(own ? 'cost_fuel' : 'cost_transport'), plan.breakdown.transport],
-    [t('cost_parking'), plan.breakdown.parking],
-    [t('cost_buffer'), plan.buffer],
-  ];
 
   return (
     <View style={{ gap: 16 }} testID="plan-result">
@@ -416,19 +546,18 @@ function PlanView({
             {t(plan.fits ? 'withinBudget' : 'overBudget', { budget: formatRs(plan.budget) })}
           </Txt>
         </View>
+        <Txt size={12} color={colors.mutedOnDark} testID="plan-when">
+          {[dayName, `${formatClock(form.startMin)} – ${form.endMin >= DAY_MIN ? t('nextDayTime', { time: formatClock(form.endMin) }) : formatClock(form.endMin)}`].join(' · ')}
+        </Txt>
         <View style={styles.breakdown}>
-          {rows
-            .filter(([, v]) => v > 0)
-            .map(([k, v]) => (
-              <View key={k} style={styles.breakdownRow}>
-                <Txt size={13} color={colors.mutedOnDark}>
-                  {k}
-                </Txt>
-                <Txt w="bold" size={13} color={colors.sand}>
-                  {formatRs(v)}
-                </Txt>
-              </View>
-            ))}
+          {plan.roadKm > 0 ? (
+            <Txt size={12} color={colors.mutedOnDark} testID="plan-distance">
+              {own && plan.fuel
+                ? t('fuelDetail', { km: formatKm(plan.roadKm, plan.measured), kmpl: plan.fuel.kmPerLitre, price: formatRs(plan.fuel.petrolPerLitre) })
+                : t('rideDetail', { km: formatKm(plan.roadKm, plan.measured) })}
+            </Txt>
+          ) : null}
+          <CostBreakdown plan={plan} form={form} label={label} />
         </View>
       </FadeIn>
 
@@ -519,10 +648,133 @@ function PlanView({
   );
 }
 
+type CostRowKey = CostKind | 'buffer';
+
+/**
+ * The cost lines on the summary card. Each one opens to show exactly what it is made of: the
+ * restaurants and what was spent at each, every drive and its fuel, each parking stop. The items
+ * always add up to the line's total.
+ */
+function CostBreakdown({ plan, form, label }: { plan: Plan; form: PlanForm; label: (s: SlotKind) => string }) {
+  const { t, lang } = useApp();
+  const [open, setOpen] = useState<CostRowKey | null>(null);
+  const own = isOwnVehicle(form.transport);
+  const items = useMemo(() => costItems(plan, form.people), [plan, form.people]);
+  const rows: { key: CostRowKey; title: string; amount: number }[] = [
+    { key: 'food', title: t('cost_food'), amount: plan.breakdown.food },
+    { key: 'tickets', title: t('cost_tickets'), amount: plan.breakdown.tickets },
+    { key: 'transport', title: t(own ? 'cost_fuel' : 'cost_transport'), amount: plan.breakdown.transport },
+    { key: 'parking', title: t('cost_parking'), amount: plan.breakdown.parking },
+    { key: 'buffer', title: t('cost_buffer'), amount: plan.buffer },
+  ];
+  const openPlace = (id: string) => router.push({ pathname: '/place/[id]', params: { id } });
+
+  const lines = (key: CostRowKey) => {
+    if (key === 'buffer') {
+      return (
+        <Txt size={13} color={colors.mutedOnDark} style={{ lineHeight: 19 }}>
+          {t('bufferExplain', { amount: formatRs(plan.subtotal) })}
+        </Txt>
+      );
+    }
+    return items[key].map((item, i) => {
+      const stop = item.stop === null ? null : plan.stops[item.stop];
+      let title: string;
+      const details: string[] = [];
+      if (item.leg) {
+        title = stop ? t('costLegTo', { name: stop.place.name }) : t('costLegHome', { name: form.startLabel });
+        details.push(`${formatKm(item.leg.roadKm, item.leg.measured)} · ${formatMinutes(item.leg.minutes)}`);
+        if (own && plan.fuel) details[0] += ` · ${t('costLitres', { litres: (item.leg.roadKm / plan.fuel.kmPerLitre).toFixed(1) })}`;
+      } else {
+        title = stop!.place.name;
+        details.push([label(stop!.slot), formatClock(stop!.arrive), placeWhere(stop!.place, lang)].filter(Boolean).join(' · '));
+        if (item.perPerson && form.people > 1) details.push(t('costTimesPeople', { amount: formatRs(item.perPerson), n: form.people }));
+      }
+      const body = (
+        <View style={[styles.costItem, i > 0 && styles.costItemDivider]}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt w="bold" size={14} color={colors.sand} numberOfLines={2}>
+              {title}
+            </Txt>
+            {details.map((d) => (
+              <Txt key={d} size={12} color={colors.mutedOnDark} numberOfLines={2}>
+                {d}
+              </Txt>
+            ))}
+          </View>
+          <Txt w="bold" size={14} color={colors.sand}>
+            {formatRs(item.amount)}
+          </Txt>
+        </View>
+      );
+      const id = `cost-item-${key}-${i}`;
+      // Places open their page; legs are just information.
+      return stop && !item.leg ? (
+        <PressScale key={id} onPress={() => openPlace(stop.place.id)} accessibilityRole="link" scaleTo={0.99} testID={id}>
+          {body}
+        </PressScale>
+      ) : (
+        <View key={id} testID={id}>
+          {body}
+        </View>
+      );
+    });
+  };
+
+  const shown = rows.filter((r) => r.amount > 0);
+  return (
+    <View>
+      {shown.map((r) => {
+        const expanded = open === r.key;
+        return (
+          <View key={r.key}>
+            <PressScale
+              onPress={() => setOpen(expanded ? null : r.key)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded }}
+              accessibilityLabel={t('costDetails', { what: r.title, amount: formatRs(r.amount) })}
+              scaleTo={0.98}
+              style={styles.breakdownRow}
+              testID={`cost-${r.key}`}
+            >
+              <Txt size={13} color={expanded ? colors.sand : colors.mutedOnDark} w={expanded ? 'bold' : 'regular'}>
+                {r.title}
+              </Txt>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Txt w="bold" size={13} color={colors.sand}>
+                  {formatRs(r.amount)}
+                </Txt>
+                <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={colors.mutedOnDark} />
+              </View>
+            </PressScale>
+            {expanded ? (
+              <View testID={`cost-items-${r.key}`}>
+                <FadeIn style={styles.costList}>{lines(r.key)}</FadeIn>
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
+      {shown.length && !open ? (
+        <Txt size={11} color={colors.mutedOnDark} style={{ marginTop: 6, opacity: 0.8 }} testID="cost-hint">
+          {t('costHint')}
+        </Txt>
+      ) : null}
+    </View>
+  );
+}
+
+/** "13 km" when measured on the roads, "~13 km" when estimated. */
+function formatKm(km: number, measuredOnRoads: boolean | undefined): string {
+  return `${measuredOnRoads ? '' : '~'}${formatDistance(km * 1000)}`;
+}
+
 function LegLine({ leg, transport }: { leg: Leg; transport: Transport }) {
   const { t } = useApp();
   const walk = leg.mode === 'walk';
-  const text = walk ? t('legWalk', { min: formatMinutes(leg.minutes) }) : `${t(`transport_${transport}` as StringKey)} · ${t('legBy', { min: formatMinutes(leg.minutes), cost: formatRs(leg.cost) })}`;
+  const text = walk
+    ? t('legWalk', { min: formatMinutes(leg.minutes) })
+    : `${t(`transport_${transport}` as StringKey)} · ${t('legBy', { km: formatKm(leg.roadKm, leg.measured), min: formatMinutes(leg.minutes), cost: formatRs(leg.cost) })}`;
   return (
     <View style={styles.leg}>
       <View style={styles.legRail} />
@@ -542,7 +794,10 @@ const styles = StyleSheet.create({
   savedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.white, borderRadius: radius.md, padding: 12, borderWidth: 1, borderColor: colors.line },
   summary: { backgroundColor: colors.ink, borderRadius: 24, padding: 20, gap: 6 },
   breakdown: { marginTop: 10, gap: 6, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.12)', paddingTop: 10 },
-  breakdownRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 },
+  costList: { backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4, marginTop: 2, marginBottom: 6 },
+  costItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 10 },
+  costItemDivider: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)' },
   stop: { flexDirection: 'row', gap: 12, backgroundColor: colors.white, borderRadius: radius.lg, padding: 14, borderWidth: 1, borderColor: colors.line },
   stopTime: { alignItems: 'center', gap: 8, width: 64 },
   stopIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.sea, alignItems: 'center', justifyContent: 'center' },

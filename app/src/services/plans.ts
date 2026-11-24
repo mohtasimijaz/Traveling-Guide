@@ -13,10 +13,15 @@ export interface PlanForm {
   people: number;
   budget: number;
   startMin: number;
+  /** Minutes after midnight; above 1440 when the day ends after midnight. */
   endMin: number;
+  /** The plan's day, "2026-11-24" (older saved plans have none and mean today). */
+  date?: string;
   interests: Interest[];
   transport: Transport;
   kmPerLitre?: number;
+  /** How winding the roads are around the start, learnt from measured routes (see learnRoadFactor). */
+  roadFactor?: number;
 }
 
 export interface SavedPlan {
