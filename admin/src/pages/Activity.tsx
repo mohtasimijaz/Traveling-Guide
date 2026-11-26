@@ -35,8 +35,15 @@ export function Activity() {
       }
       const userIds = [...new Set(list.map((r) => r.user_id).filter(Boolean))] as string[];
       if (userIds.length) {
-        const { data: profiles } = await sb().from('profiles').select('id,display_name').in('id', userIds);
-        if (alive) setEmails(Object.fromEntries((profiles ?? []).map((p: { id: string; display_name: string }) => [p.id, p.display_name])));
+        // Emails come from an admin-only database function; public profiles only hold a display name.
+        const { data: found, error: lookupError } = await sb().rpc('admin_user_emails', { p_ids: userIds });
+        if (!lookupError) {
+          if (alive) setEmails(Object.fromEntries(((found ?? []) as { id: string; email: string }[]).map((u) => [u.id, u.email])));
+        } else {
+          // Database not updated yet (20261126000000_security_hardening.sql): fall back to display names.
+          const { data: profiles } = await sb().from('profiles').select('id,display_name').in('id', userIds);
+          if (alive) setEmails(Object.fromEntries((profiles ?? []).map((p: { id: string; display_name: string }) => [p.id, p.display_name])));
+        }
       }
     })();
     return () => {

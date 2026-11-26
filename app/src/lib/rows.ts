@@ -1,3 +1,4 @@
+import { safeUrl } from './osm';
 import type { Category, CityId, KarachiEvent, Place, PriceBand, PriceStatus } from './types';
 
 /** A row of the `places` table as Supabase returns it. */
@@ -54,7 +55,8 @@ export function rowToPlace(r: PlaceRow): Place | null {
     city: typeof r.city === 'string' && CITY_ID.test(r.city) ? (r.city as CityId) : undefined,
     address: opt(r.address),
     phone: opt(r.phone),
-    website: opt(r.website),
+    // Only real web addresses: never javascript:, intent: or other links that could run something.
+    website: safeUrl(opt(r.website)),
     openingHours: opt(r.opening_hours),
     priceBand: band,
     priceMin: opt(r.price_min),

@@ -6,6 +6,17 @@ import { sb } from '../lib';
  * SMTP and the code template it contains a 6–10 digit code. Both work: the link returns here and
  * supabase-js picks up the session from the URL, or the admin types the code.
  */
+/** Explains why Supabase did not send the sign-in email, keeping its own reason visible. */
+export function sendErrorText(message: string): string {
+  const wait = /after (\d+) seconds?/i.exec(message);
+  if (wait) return `An email was sent to this address a moment ago. Wait ${wait[1]} seconds, then try again.`;
+  if (/rate limit|too many/i.test(message)) return 'Too many emails sent. Wait a few minutes and try again.';
+  if (/signups? not allowed|user not found/i.test(message)) return 'This email is not a user yet. Add it in Supabase (Authentication → Users).';
+  if (/sending|smtp|email/i.test(message)) return `Supabase could not send the email (${message}). Check the email (SMTP) settings in Supabase.`;
+  if (/fetch|network/i.test(message)) return 'Could not reach Supabase. Check your internet connection and try again.';
+  return `Could not send: ${message}`;
+}
+
 export function Login() {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -23,7 +34,7 @@ export function Login() {
       options: { shouldCreateUser: false, emailRedirectTo: window.location.origin },
     });
     setBusy(false);
-    if (error) setError(/rate|limit/i.test(error.message) ? 'Too many emails sent. Wait a few minutes and try again.' : 'Could not send. Is this email a user in Supabase (Authentication → Users)?');
+    if (error) setError(sendErrorText(error.message));
     else setSent(true);
   };
 

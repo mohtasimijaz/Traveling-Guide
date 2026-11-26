@@ -4,7 +4,7 @@ import { PGlite, type Transaction } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 
 // The storage migration needs Supabase's storage schema, so it is tested separately.
-export const MIGRATIONS = ['20261027000000_init.sql', '20261028000000_multicity.sql', '20261029000000_search_by_city.sql', '20261102000000_cities.sql', '20261103000000_google_places.sql'];
+export const MIGRATIONS = ['20261027000000_init.sql', '20261028000000_multicity.sql', '20261029000000_search_by_city.sql', '20261102000000_cities.sql', '20261103000000_google_places.sql', '20261124000000_nearby_50km.sql', '20261126000000_security_hardening.sql'];
 const migrationPath = (f: string) => fileURLToPath(new URL(`../supabase/migrations/${f}`, import.meta.url));
 
 export async function runMigration(db: PGlite, file: string) {

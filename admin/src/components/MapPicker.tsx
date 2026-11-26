@@ -1,6 +1,11 @@
 import { useEffect, useRef } from 'react';
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre 6 runs its map worker from a separate file that bundlers cannot discover by themselves:
+// ship it as an asset of this site (same origin, so the Content-Security-Policy allows it).
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+
+maplibregl.setWorkerUrl(workerUrl);
 import type { LatLng } from '../placeLib';
 
 const KARACHI: LatLng = { lat: 24.8607, lng: 67.0292 };

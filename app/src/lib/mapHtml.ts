@@ -59,6 +59,13 @@ export function safeJson(value: unknown): string {
 }
 
 export const MAPLIBRE_VERSION = '4.7.1';
+/**
+ * Fingerprints of the exact MapLibre files for MAPLIBRE_VERSION (checked against two CDNs). The
+ * map page refuses the files if the CDN ever serves anything else. Update them with the version:
+ * curl -sL <url> | openssl dgst -sha384 -binary | openssl base64 -A
+ */
+export const MAPLIBRE_JS_SRI = 'sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj';
+export const MAPLIBRE_CSS_SRI = 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V';
 export const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
 export interface MapInit {
@@ -79,7 +86,7 @@ export function buildMapHtml(init: MapInit): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous">
 <style>
 html,body,#map{margin:0;height:100%;width:100%;background:#ECE6DA;font-family:-apple-system,Roboto,sans-serif}
 /* MapLibre places each marker by setting transform on .pin-wrap. Anything that animates or scales goes
@@ -153,6 +160,8 @@ html,body,#map{margin:0;height:100%;width:100%;background:#ECE6DA;font-family:-a
   document.addEventListener('message', function(e){ try { handle(JSON.parse(e.data)); } catch (err) {} });
   var s = document.createElement('script');
   s.src = 'https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js';
+  s.integrity = '${MAPLIBRE_JS_SRI}';
+  s.crossOrigin = 'anonymous';
   s.onerror = function(){ fail('The map could not load. Check your internet connection.'); };
   s.onload = function(){
     try {

@@ -86,6 +86,22 @@ describe('Place details', () => {
     placesService.getKnown.mockReturnValue(place);
   });
 
+  it('opens a real website', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    placesService.getKnown.mockReturnValue({ ...place, website: 'https://example.pk/' });
+    await renderWithApp(<PlaceDetails />);
+    await fireEvent.press(screen.getByText('example.pk'));
+    expect(open).toHaveBeenCalledWith('https://example.pk/');
+  });
+
+  it('never opens a javascript: or intent: link, even if one reaches the place', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    placesService.getKnown.mockReturnValue({ ...place, website: 'javascript:alert(1)' });
+    await renderWithApp(<PlaceDetails />);
+    await fireEvent.press(screen.getByText('javascript:alert(1)'));
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('shows price, distance, walking time and hours', async () => {
     await renderWithApp(<PlaceDetails />);
     expect(screen.getByTestId('place-name')).toHaveTextContent('Saddar Biryani Corner');

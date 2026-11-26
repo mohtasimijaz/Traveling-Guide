@@ -15,6 +15,7 @@ import { formatDistance, formatMinutes } from '@/lib/geo';
 import { hoursStatus, weeklyTable } from '@/lib/openingHours';
 import { googleMapsDirectionsUrl, shareMessage, telUrl } from '@/lib/navigation';
 import { hasPrices, priceLabel } from '@/lib/price';
+import { safeUrl } from '@/lib/osm';
 import { roadInfo } from '@/lib/route';
 import type { Place } from '@/lib/types';
 import { listReviews, type Review } from '@/services/contributions';
@@ -24,6 +25,12 @@ import { useApp } from '@/state/AppContext';
 import { categoryStyle, colors, radius } from '@/theme';
 
 const HERO = 320;
+
+/** Opens a place's website only if it is a real http(s) address (places can come from anyone). */
+function openWebsite(raw: string | undefined) {
+  const url = safeUrl(raw);
+  if (url) Linking.openURL(url).catch(() => {});
+}
 
 export default function PlaceDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -238,7 +245,7 @@ export default function PlaceDetails() {
           ) : null}
 
           {place.website ? (
-            <Pressable onPress={() => Linking.openURL(place.website!).catch(() => {})} accessibilityRole="link" style={styles.linkRow}>
+            <Pressable onPress={() => openWebsite(place.website)} accessibilityRole="link" style={styles.linkRow}>
               <Ionicons name="globe-outline" size={18} color={colors.sea} />
               <Txt w="bold" size={14} color={colors.sea} numberOfLines={1} style={{ flex: 1 }}>
                 {place.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}

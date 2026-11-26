@@ -113,7 +113,20 @@ export function Review({ onChange }: { onChange: () => void }) {
                   >
                     Main photo
                   </button>
-                  <button className="btn danger small" onClick={() => act(() => sb().from('photos').update({ status: 'rejected' }).eq('id', p.id), 'Photo rejected')}>Reject</button>
+                  <button
+                    className="btn danger small"
+                    onClick={() =>
+                      act(async () => {
+                        const r = await sb().from('photos').update({ status: 'rejected' }).eq('id', p.id);
+                        if (r.error) return r;
+                        // The bucket is public, so a rejected picture must also leave storage, or its link keeps working.
+                        const { error } = await sb().storage.from('place-photos').remove([p.storage_path]);
+                        return { error };
+                      }, 'Photo rejected and deleted')
+                    }
+                  >
+                    Reject
+                  </button>
                 </div>
               </div>
             ))}

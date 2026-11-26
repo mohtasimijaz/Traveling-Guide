@@ -62,3 +62,17 @@ describe('EventForm', () => {
     expect(await screen.findByText('duplicate event')).toBeTruthy();
   });
 });
+
+describe('sign-in errors say what actually went wrong', async () => {
+  const { sendErrorText } = await import('../src/pages/Login');
+  it.each([
+    ['For security purposes, you can only request this after 42 seconds.', /Wait 42 seconds/],
+    ['email rate limit exceeded', /Too many emails/],
+    ['Signups not allowed for otp', /not a user yet/],
+    ['Error sending magic link email', /could not send the email \(Error sending magic link email\)/],
+    ['Failed to fetch', /Could not reach Supabase/],
+    ['Something new', /Could not send: Something new/],
+  ])('%s', (message, expected) => {
+    expect(sendErrorText(message)).toMatch(expected);
+  });
+});
