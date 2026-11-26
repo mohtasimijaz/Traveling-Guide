@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -12,7 +13,9 @@ import { useRoadRoutes } from '@/hooks/useRoadRoutes';
 import { greetingKey, type StringKey } from '@/lib/i18n';
 import { cityName, localAreaName, NEARBY_COLLECTIONS, regionById, regionName } from '@/lib/regions';
 import type { Category, PriceBand } from '@/lib/types';
+import { collectionPhotoKey, PHOTOS } from '@/lib/photos';
 import { useApp } from '@/state/AppContext';
+import { PhotoShade } from '@/components/PhotoShade';
 import { colors, radius } from '@/theme';
 
 
@@ -206,19 +209,22 @@ export default function Home() {
             testID={`collection-${c.key}`}
             style={[styles.collection, i % 2 === 1 && { backgroundColor: colors.sea }]}
           >
-            <View style={[styles.collectionSun, i % 2 === 1 && { backgroundColor: colors.coral }]} />
-            <View style={{ flex: 1, gap: 3 }}>
-              <Txt w="bold" size={11} color={i % 2 === 1 ? '#FFD9C9' : colors.coral} style={{ letterSpacing: 0.6 }}>
+            <Image source={PHOTOS[collectionPhotoKey(c)]} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} accessibilityIgnoresInvertColors aria-hidden testID={`collection-photo-${c.key}`} />
+            <PhotoShade direction="up" />
+            <View style={styles.collectionIcon}>
+              <Ionicons name={c.icon as keyof typeof Ionicons.glyphMap} size={20} color={colors.white} />
+            </View>
+            <View style={{ gap: 3 }}>
+              <Txt w="bold" size={11} color="#FFD9C9" style={{ letterSpacing: 0.6 }}>
                 {t('collections').toUpperCase()}
               </Txt>
-              <Txt w="extrabold" size={17} color={colors.sand}>
+              <Txt w="extrabold" size={19} color={colors.white}>
                 {lang === 'ur' ? c.titleUr : c.title}
               </Txt>
-              <Txt size={13} color={colors.mutedOnDark}>
+              <Txt w="semibold" size={13} color="#E6EEF1">
                 {lang === 'ur' ? c.subUr : c.sub}
               </Txt>
             </View>
-            <Ionicons name={c.icon as keyof typeof Ionicons.glyphMap} size={26} color={colors.sand} />
           </PressScale>
         ))}
       </FadeIn>
@@ -237,6 +243,6 @@ const styles = StyleSheet.create({
   planCard: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: '#FFD9C9', borderRadius: 20, padding: 16 },
   planIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.coral, alignItems: 'center', justifyContent: 'center' },
   inlineError: { backgroundColor: colors.white, borderRadius: radius.lg, padding: 18, gap: 8, borderWidth: 1, borderColor: colors.line },
-  collection: { backgroundColor: colors.ink, borderRadius: 24, padding: 20, flexDirection: 'row', alignItems: 'center', gap: 16, overflow: 'hidden' },
-  collectionSun: { position: 'absolute', right: -30, top: -30, width: 110, height: 110, borderRadius: 55, backgroundColor: colors.coral, opacity: 0.85 },
+  collection: { backgroundColor: colors.ink, borderRadius: 24, padding: 18, height: 168, justifyContent: 'flex-end', overflow: 'hidden' },
+  collectionIcon: { position: 'absolute', right: 14, top: 14, width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(11,31,42,0.45)', alignItems: 'center', justifyContent: 'center' },
 });

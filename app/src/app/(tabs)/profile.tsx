@@ -63,6 +63,7 @@ export default function Profile() {
         <Row icon="calendar-outline" label={t('eventsTitle', { city: regionName(location.region, lang) || cityName(location.city, lang) || location.cityLabel || location.label })} onPress={() => router.push('/events')} />
         <Row icon="add-circle-outline" label={t('addPlaceTitle')} onPress={() => router.push('/add-place')} />
         <Row icon="shield-checkmark-outline" label={t('privacy')} onPress={() => router.push('/privacy')} />
+        <Row icon="images-outline" label={t('photoCredits')} onPress={() => router.push('/credits')} testID="photo-credits" />
         <Row
           icon="analytics-outline"
           label={t('usageSharing')}

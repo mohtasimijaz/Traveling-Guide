@@ -12,7 +12,7 @@ const SECTIONS: [string, string][] = [
   ['Location', 'Your location is used on your phone to sort places by distance. It is only sent to us, rounded, as part of usage data, and only while the app is open. We never track you in the background.'],
   ['Sharing', 'We do not sell your data. Search text is sent to OpenStreetMap services (Photon and Overpass) to find places. Directions open in Google Maps, which has its own privacy policy.'],
   ['Your choices', 'Turn usage sharing off any time in Profile. To delete your account and everything linked to it, email the address on the store listing and we will remove it within 30 days.'],
-  ['Data sources', 'Place data © OpenStreetMap contributors (ODbL). Some landmark photos come from Wikimedia Commons under their own licences.'],
+  ['Data sources', 'Place data © OpenStreetMap contributors (ODbL). Some landmark photos come from Wikimedia Commons under their own licences. Sample and collection photos are openly licensed; see Photo credits in Profile.'],
 ];
 
 export default function Privacy() {

@@ -2,55 +2,40 @@ import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { AreaPicker } from '@/components/Controls';
+import { PhotoShade } from '@/components/PhotoShade';
 import { Button, FadeIn, PressScale, Txt, useAnimatedValue } from '@/components/ui';
 import type { Lang } from '@/lib/i18n';
+import { PHOTOS } from '@/lib/photos';
 import { useApp } from '@/state/AppContext';
 import { colors } from '@/theme';
 
 type Step = 'intro' | 'consent' | 'location';
 
+/** Faisal Mosque at dusk, slowly zooming in, fading into the page below. */
 function Skyline() {
-  const sun = useAnimatedValue(0);
-  const wave = useAnimatedValue(0);
+  const zoom = useAnimatedValue(0);
+  const appear = useAnimatedValue(0);
   useEffect(() => {
-    Animated.timing(sun, { toValue: 1, duration: 1400, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(appear, { toValue: 1, duration: 900, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(wave, { toValue: 1, duration: 3000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(wave, { toValue: 0, duration: 3000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(zoom, { toValue: 1, duration: 14000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(zoom, { toValue: 0, duration: 14000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
       ])
     );
     loop.start();
     return () => loop.stop();
-  }, [sun, wave]);
+  }, [zoom, appear]);
   return (
-    <View style={{ height: 300, overflow: 'hidden' }} aria-hidden>
-      <Animated.View
-        style={{ position: 'absolute', left: 190, top: 40, opacity: sun, transform: [{ translateY: sun.interpolate({ inputRange: [0, 1], outputRange: [60, 0] }) }] }}
-      >
-        <Svg width={160} height={160}>
-          <Circle cx={80} cy={80} r={78} fill={colors.coral} opacity={0.3} />
-          <Circle cx={80} cy={80} r={58} fill={colors.coral} />
-        </Svg>
+    <View style={{ height: 330, overflow: 'hidden' }} aria-hidden testID="welcome-photo">
+      <Animated.View style={[StyleSheet.absoluteFill, { opacity: appear, transform: [{ scale: zoom.interpolate({ inputRange: [0, 1], outputRange: [1.02, 1.12] }) }] }]}>
+        <Image source={PHOTOS.welcome} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="center" accessibilityIgnoresInvertColors />
       </Animated.View>
-      <Svg width="100%" height={300} viewBox="0 0 390 300" preserveAspectRatio="xMidYMax slice" style={StyleSheet.absoluteFill}>
-        <Path d="M0 200 L40 200 L40 164 L62 164 L62 186 L84 186 L84 146 L100 146 L100 186 L118 186 L118 172 L132 172 L132 200 Z" fill="#133446" />
-        <Path d="M150 200 L150 176 Q150 146 186 138 Q222 146 222 176 L222 200 Z" fill="#1A4257" />
-        <Rect x={160} y={176} width={52} height={24} fill="#1A4257" />
-        <Path d="M240 200 L240 154 L258 154 L258 138 L272 138 L272 154 L290 154 L290 200 Z" fill="#133446" />
-        <Path d="M300 200 L300 122 L318 110 L336 122 L336 200 Z" fill="#163B4E" />
-        <Path d="M346 200 L346 160 L390 160 L390 200 Z" fill="#133446" />
-        <Rect x={0} y={200} width={390} height={100} fill="#0E2C3A" />
-      </Svg>
-      <Animated.View style={{ position: 'absolute', left: -40, top: 216, transform: [{ translateX: wave.interpolate({ inputRange: [0, 1], outputRange: [0, -30] }) }] }}>
-        <Svg width={480} height={80}>
-          <Path d="M0 10 Q20 0 40 10 T80 10 T120 10 T160 10 T200 10 T240 10 T280 10 T320 10 T360 10 T400 10 T440 10 T480 10" stroke="#2A6A7C" strokeWidth={3} fill="none" />
-          <Path d="M0 40 Q20 30 40 40 T80 40 T120 40 T160 40 T200 40 T240 40 T280 40 T320 40 T360 40 T400 40 T440 40 T480 40" stroke="#1E5466" strokeWidth={3} fill="none" />
-        </Svg>
-      </Animated.View>
+      <PhotoShade direction="down" strength={0.7} />
+      <PhotoShade direction="up" strength={1} />
     </View>
   );
 }
