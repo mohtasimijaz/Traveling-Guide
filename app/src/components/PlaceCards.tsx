@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import type { RoadInfo } from '@/lib/route';
 import type { Place } from '@/lib/types';
 import { useApp } from '@/state/AppContext';
-import { colors, radius } from '@/theme';
+import { colors, radius, themed } from '@/theme';
 import { distanceText, HoursLine, KindLabel, PlaceImage, PriceBadge, RatingLine } from './PlaceBits';
 import { PressScale, Txt } from './ui';
 
@@ -53,9 +53,9 @@ export const PlaceRow = memo(function PlaceRow({ place, trip }: { place: Place; 
   );
 });
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   card: { width: 214, backgroundColor: colors.card, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: colors.line },
   cardBody: { padding: 12, paddingBottom: 14, gap: 6 },
   row: { flexDirection: 'row', gap: 14, backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: 10 },
   rowBody: { flex: 1, minWidth: 0, gap: 4, justifyContent: 'center' },
-});
+}));

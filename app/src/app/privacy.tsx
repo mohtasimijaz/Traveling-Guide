@@ -28,7 +28,7 @@ export default function Privacy() {
           <Txt w="extrabold" size={16}>
             {h}
           </Txt>
-          <Txt size={15} color="#3B4A51" style={{ lineHeight: 23 }}>
+          <Txt size={15} color={colors.text2} style={{ lineHeight: 23 }}>
             {body}
           </Txt>
         </React.Fragment>

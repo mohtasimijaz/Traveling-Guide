@@ -67,6 +67,8 @@ export const MAPLIBRE_VERSION = '4.7.1';
 export const MAPLIBRE_JS_SRI = 'sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj';
 export const MAPLIBRE_CSS_SRI = 'sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V';
 export const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+/** OpenFreeMap's dark style, for the dark theme. */
+export const MAP_STYLE_URL_DARK = 'https://tiles.openfreemap.org/styles/dark';
 
 export interface MapInit {
   center: LatLng;
@@ -74,6 +76,8 @@ export interface MapInit {
   user?: LatLng | null;
   pins: MapPin[];
   selectedId?: string | null;
+  /** Dark map for the dark theme. */
+  dark?: boolean;
 }
 
 /**
@@ -88,7 +92,7 @@ export function buildMapHtml(init: MapInit): string {
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css" integrity="${MAPLIBRE_CSS_SRI}" crossorigin="anonymous">
 <style>
-html,body,#map{margin:0;height:100%;width:100%;background:#ECE6DA;font-family:-apple-system,Roboto,sans-serif}
+html,body,#map{margin:0;height:100%;width:100%;background:${init.dark ? '#1B2529' : '#ECE6DA'};font-family:-apple-system,Roboto,sans-serif}
 /* MapLibre places each marker by setting transform on .pin-wrap. Anything that animates or scales goes
    on the inner .pin; otherwise it overrides that position and every pin jumps to the top-left corner. */
 .pin-wrap{cursor:pointer}
@@ -96,7 +100,7 @@ html,body,#map{margin:0;height:100%;width:100%;background:#ECE6DA;font-family:-a
 .pin{padding:6px 10px;border-radius:12px;color:#fff;font-weight:800;font-size:12px;border:2px solid #fff;box-shadow:0 4px 12px rgba(11,31,42,.25);white-space:nowrap;transition:transform .15s;transform-origin:50% 100%;animation:drop .5s cubic-bezier(.2,.8,.3,1.2) both}
 .pin-wrap.sel .pin{background:#0B1F2A!important;transform:scale(1.15)}
 .me{width:16px;height:16px;border-radius:50%;background:#2F7BEA;border:3px solid #fff;box-shadow:0 0 0 6px rgba(47,123,234,.25)}
-.err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:#0B1F2A;font-size:15px}
+.err{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:${init.dark ? '#EDF2F4' : '#0B1F2A'};font-size:15px}
 @keyframes drop{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.pin{animation:none}}
 </style></head>
@@ -165,7 +169,7 @@ html,body,#map{margin:0;height:100%;width:100%;background:#ECE6DA;font-family:-a
   s.onerror = function(){ fail('The map could not load. Check your internet connection.'); };
   s.onload = function(){
     try {
-      map = new maplibregl.Map({ container: 'map', style: '${MAP_STYLE_URL}', center: [init.center.lng, init.center.lat], zoom: init.zoom, attributionControl: { compact: true } });
+      map = new maplibregl.Map({ container: 'map', style: '${init.dark ? MAP_STYLE_URL_DARK : MAP_STYLE_URL}', center: [init.center.lng, init.center.lat], zoom: init.zoom, attributionControl: { compact: true } });
       window.__map = map; // handy when debugging from devtools
       map.on('load', function(){ setPins(init.pins); setUser(init.user); send({ type: 'ready' }); });
       map.on('click', function(){ setSelected(null); send({ type: 'select', id: null }); });

@@ -1,6 +1,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { buildMapHtml } from '@/lib/mapHtml';
+import { colors, currentScheme } from '@/theme';
 import type { MapHandle, MapViewProps } from './MapView';
 
 export type { MapHandle, MapViewProps } from './MapView';
@@ -15,13 +16,15 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(prop
   // Served from a blob: URL rather than srcdoc. A srcdoc page's address is "about:srcdoc", which
   // MapLibre sends as the referrer of its tile requests; the browser rejects that and tiles hang.
   const [src, setSrc] = useState<string | null>(null);
+  // Rebuilt only when the theme changes (dark map tiles).
+  const dark = currentScheme() === 'dark';
   useEffect(() => {
     const p = propsRef.current;
-    const html = buildMapHtml({ center: p.initialCenter, zoom: p.initialZoom, user: p.user, pins: p.pins, selectedId: p.selectedId });
+    const html = buildMapHtml({ center: p.initialCenter, zoom: p.initialZoom, user: p.user, pins: p.pins, selectedId: p.selectedId, dark });
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
     setSrc(url);
     return () => URL.revokeObjectURL(url);
-  }, []);
+  }, [dark]);
 
   const send = (msg: object) => frame.current?.contentWindow?.postMessage({ ...msg, __kghost: true }, '*');
 
@@ -56,7 +59,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(prop
             // allow-same-origin lets MapLibre start its tile workers. The page is our own generated
             // HTML (place data is escaped by safeJson), so this is safe here.
             sandbox: 'allow-scripts allow-same-origin',
-            style: { border: 0, width: '100%', height: '100%', background: '#ECE6DA' },
+            style: { border: 0, width: '100%', height: '100%', background: colors.mapBg },
           })
         : null}
     </View>

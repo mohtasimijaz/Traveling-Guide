@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState as RNAppState } from 'react-native';
+import { AppState as RNAppState, useColorScheme } from 'react-native';
 import { haversineM } from '@/lib/geo';
 import { translate, type Lang, type StringKey } from '@/lib/i18n';
 import { cityById, cityFor, defaultArea, findArea, nearestArea, regionFor, setCatalog, type Area } from '@/lib/regions';
@@ -13,6 +13,7 @@ import { placesService } from '@/services/places';
 import { getSupabase } from '@/services/supabase';
 import { getDeviceId, tracker } from '@/services/tracking';
 import { checkForUpdate } from '@/services/updates';
+import { applyScheme, currentScheme, resolveScheme, type Scheme, type ThemeMode } from '@/theme';
 
 const SETTINGS_KEY = 'kg.settings.v1';
 
@@ -20,6 +21,8 @@ interface Settings {
   lang: Lang;
   onboarded: boolean;
   consent: boolean;
+  /** Light, dark, or the same as the phone (the default). */
+  theme?: ThemeMode;
   /** Area picked by hand when GPS is off. */
   area?: string;
   /** Region of that area (several cities have a "Saddar"). */
@@ -58,6 +61,10 @@ interface AppValue {
   ready: boolean;
   lang: Lang;
   setLang: (l: Lang) => void;
+  /** The theme picked in Profile, and the one actually showing. */
+  themeMode: ThemeMode;
+  scheme: Scheme;
+  setThemeMode: (m: ThemeMode) => void;
   t: (key: StringKey, vars?: Record<string, string | number>) => string;
   onboarded: boolean;
   consent: boolean;
@@ -298,6 +305,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setLang = useCallback((lang: Lang) => persistSettings({ ...settingsRef.current, lang }), [persistSettings]);
 
+  // Theme: every colour is read while rendering, so switching the palette here, before the screens
+  // render, is enough; they all re-render because this context's value changes with it.
+  const phoneScheme = useColorScheme();
+  const themeMode: ThemeMode = settings.theme ?? 'system';
+  const scheme = resolveScheme(themeMode, phoneScheme);
+  if (currentScheme() !== scheme) applyScheme(scheme);
+  const setThemeMode = useCallback((theme: ThemeMode) => persistSettings({ ...settingsRef.current, theme }), [persistSettings]);
+
   const completeOnboarding = useCallback(
     async (consent: boolean) => {
       persistSettings({ ...settingsRef.current, onboarded: true, consent });
@@ -364,6 +379,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ready,
       lang: settings.lang,
       setLang,
+      themeMode,
+      scheme,
+      setThemeMode,
       t,
       onboarded: settings.onboarded,
       consent: settings.consent,
@@ -380,7 +398,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       session,
       track,
     }),
-    [ready, settings, setLang, t, completeOnboarding, location, refreshLocation, enableLocation, chooseArea, chooseRegion, catalogVersion, favorites, isFavorite, toggleFavorite, session, track]
+    [ready, settings, setLang, themeMode, scheme, setThemeMode, t, completeOnboarding, location, refreshLocation, enableLocation, chooseArea, chooseRegion, catalogVersion, favorites, isFavorite, toggleFavorite, session, track]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

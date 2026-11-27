@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PressScale, Txt } from '@/components/ui';
 import type { StringKey } from '@/lib/i18n';
 import { useApp } from '@/state/AppContext';
-import { colors } from '@/theme';
+import { colors, themed } from '@/theme';
 
 export const TABS = [
   { name: 'index', href: '/', label: 'tab_explore', icon: 'compass-outline' },
@@ -48,9 +48,9 @@ export function FloatingTabBar() {
             }}
             style={[styles.item, focused && styles.itemOn]}
           >
-            <Ionicons name={tab.icon} size={21} color={focused ? colors.ink : colors.mutedOnDark} />
+            <Ionicons name={tab.icon} size={21} color={focused ? colors.night : colors.mutedOnDark} />
             {focused ? (
-              <Txt w="extrabold" size={14} color={colors.ink} numberOfLines={1}>
+              <Txt w="extrabold" size={14} color={colors.night} numberOfLines={1}>
                 {label}
               </Txt>
             ) : null}
@@ -61,14 +61,14 @@ export function FloatingTabBar() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   bar: {
     position: 'absolute',
     left: 20,
     right: 20,
     height: 68,
     borderRadius: 34,
-    backgroundColor: colors.ink,
+    backgroundColor: colors.inkBg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -76,4 +76,4 @@ const styles = StyleSheet.create({
   },
   item: { height: 48, minWidth: 52, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14 },
   itemOn: { backgroundColor: colors.coral, paddingHorizontal: 18 },
-});
+}));

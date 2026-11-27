@@ -90,7 +90,7 @@ export default function Login() {
                 setError(null);
               }}
               placeholder={t('emailPlaceholder')}
-              placeholderTextColor="#9AA6AB"
+              placeholderTextColor={colors.placeholder}
               autoCapitalize="none"
               autoComplete="email"
               keyboardType="email-address"
@@ -111,7 +111,7 @@ export default function Login() {
                 setError(null);
               }}
               placeholder={t('codePlaceholder')}
-              placeholderTextColor="#9AA6AB"
+              placeholderTextColor={colors.placeholder}
               keyboardType="number-pad"
               autoComplete="one-time-code"
               accessibilityLabel={t('codePlaceholder')}

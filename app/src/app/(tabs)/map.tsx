@@ -19,7 +19,7 @@ import { googleMapsDirectionsUrl } from '@/lib/navigation';
 import type { Category, Place, PriceBand } from '@/lib/types';
 import { placesService } from '@/services/places';
 import { useApp } from '@/state/AppContext';
-import { colors, radius, shadow } from '@/theme';
+import { colors, radius, shadow, themed } from '@/theme';
 
 const MAP_RADIUS = 5000;
 
@@ -191,12 +191,12 @@ export default function MapScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   header: { paddingHorizontal: 20, paddingBottom: 12, gap: 10, backgroundColor: colors.sand, zIndex: 2 },
-  mapArea: { flex: 1, marginHorizontal: 12, borderRadius: 24, overflow: 'hidden', backgroundColor: '#ECE6DA' },
+  mapArea: { flex: 1, marginHorizontal: 12, borderRadius: 24, overflow: 'hidden', backgroundColor: colors.mapBg },
   searchRow: { flexDirection: 'row', gap: 10 },
-  searchPill: { flex: 1, height: 50, borderRadius: 17, backgroundColor: colors.white, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
-  legend: { height: 32, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: colors.white, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  searchPill: { flex: 1, height: 50, borderRadius: 17, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
+  legend: { height: 32, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendDot: { width: 10, height: 10, borderRadius: 5 },
-  sheet: { position: 'absolute', left: 12, right: 12, backgroundColor: colors.white, borderRadius: 30, padding: 18, gap: 14 },
-});
+  sheet: { position: 'absolute', left: 12, right: 12, backgroundColor: colors.card, borderRadius: 30, padding: 18, gap: 14 },
+}));

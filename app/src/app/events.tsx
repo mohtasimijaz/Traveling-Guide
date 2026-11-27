@@ -11,7 +11,7 @@ import { cityName, regionName } from '@/lib/regions';
 import type { KarachiEvent } from '@/lib/types';
 import { upcomingEvents } from '@/services/events';
 import { useApp } from '@/state/AppContext';
-import { colors, radius } from '@/theme';
+import { colors, radius, themed } from '@/theme';
 
 /** Pinned events this close to the user are shown, in any city. */
 const EVENT_RADIUS_M = 100_000;
@@ -89,7 +89,7 @@ export default function Events() {
                 {item.priceText ? ` · ${item.priceText}` : ''}
               </Txt>
               {item.description ? (
-                <Txt size={13} color="#3B4A51" numberOfLines={3}>
+                <Txt size={13} color={colors.text2} numberOfLines={3}>
                   {item.description}
                 </Txt>
               ) : null}
@@ -114,7 +114,7 @@ export default function Events() {
   );
 }
 
-const styles = StyleSheet.create({
-  card: { backgroundColor: colors.white, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: 14, flexDirection: 'row', gap: 14 },
+const styles = themed(() => StyleSheet.create({
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.line, padding: 14, flexDirection: 'row', gap: 14 },
   date: { width: 48, height: 48, borderRadius: 16, backgroundColor: colors.coralTint, alignItems: 'center', justifyContent: 'center' },
-});
+}));

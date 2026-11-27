@@ -10,7 +10,7 @@ import { Button, FadeIn, PressScale, Txt, useAnimatedValue } from '@/components/
 import type { Lang } from '@/lib/i18n';
 import { PHOTOS } from '@/lib/photos';
 import { useApp } from '@/state/AppContext';
-import { colors } from '@/theme';
+import { colors, themed } from '@/theme';
 
 type Step = 'intro' | 'consent' | 'location';
 
@@ -48,9 +48,9 @@ function LangButton({ value, label, current, onPick }: { value: Lang; label: str
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       testID={`lang-${value}`}
-      style={[styles.langBtn, on && { backgroundColor: colors.sand }]}
+      style={[styles.langBtn, on && { backgroundColor: colors.cream }]}
     >
-      <Txt w="bold" size={15} color={on ? colors.ink : '#C5D3DA'}>
+      <Txt w="bold" size={15} color={on ? colors.night : '#C5D3DA'}>
         {label}
       </Txt>
     </PressScale>
@@ -73,10 +73,10 @@ export default function Welcome() {
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} bounces={false}>
         <FadeIn style={styles.brand}>
           <View style={styles.logo}>
-            <Ionicons name="location" size={22} color={colors.ink} />
+            <Ionicons name="location" size={22} color={colors.night} />
           </View>
           <View>
-            <Txt w="extrabold" size={17} color={colors.sand}>
+            <Txt w="extrabold" size={17} color={colors.cream}>
               {t('appName')}
             </Txt>
             <Txt w="medium" size={12} color="#9FB3BD">
@@ -90,7 +90,7 @@ export default function Welcome() {
             <Skyline />
             <View style={styles.pad}>
               <FadeIn delay={150}>
-                <Txt w="extrabold" size={36} color={colors.sand} style={{ lineHeight: 40, letterSpacing: -1 }} accessibilityRole="header">
+                <Txt w="extrabold" size={36} color={colors.cream} style={{ lineHeight: 40, letterSpacing: -1 }} accessibilityRole="header">
                   {t('welcomeTitle1')}
                   {'\n'}
                   <Txt w="extrabold" size={36} color={colors.coral}>
@@ -127,7 +127,7 @@ export default function Welcome() {
             <View style={styles.bigIcon}>
               <Ionicons name="shield-checkmark-outline" size={34} color={colors.coral} />
             </View>
-            <Txt w="extrabold" size={30} color={colors.sand} accessibilityRole="header">
+            <Txt w="extrabold" size={30} color={colors.cream} accessibilityRole="header">
               {t('consentTitle')}
             </Txt>
             <Txt size={15} color="#C5D3DA" style={{ lineHeight: 23 }}>
@@ -149,9 +149,9 @@ export default function Welcome() {
               style={styles.checkRow}
             >
               <View style={[styles.checkbox, agreed && { backgroundColor: colors.coral, borderColor: colors.coral }]}>
-                {agreed ? <Ionicons name="checkmark" size={18} color={colors.ink} /> : null}
+                {agreed ? <Ionicons name="checkmark" size={18} color={colors.night} /> : null}
               </View>
-              <Txt w="semibold" size={15} color={colors.sand} style={{ flex: 1 }}>
+              <Txt w="semibold" size={15} color={colors.cream} style={{ flex: 1 }}>
                 {t('consentAgree')}
               </Txt>
             </Pressable>
@@ -194,7 +194,7 @@ export default function Welcome() {
             <View style={styles.bigIcon}>
               <Ionicons name="navigate-outline" size={34} color={colors.coral} />
             </View>
-            <Txt w="extrabold" size={30} color={colors.sand} accessibilityRole="header">
+            <Txt w="extrabold" size={30} color={colors.cream} accessibilityRole="header">
               {t('locationTitle')}
             </Txt>
             <Txt size={15} color="#C5D3DA" style={{ lineHeight: 23 }}>
@@ -229,8 +229,8 @@ export default function Welcome() {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.ink },
+const styles = themed(() => StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.night },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 28, paddingTop: 20 },
   logo: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.coral, alignItems: 'center', justifyContent: 'center' },
   pad: { paddingHorizontal: 28, gap: 18 },
@@ -239,4 +239,4 @@ const styles = StyleSheet.create({
   bigIcon: { width: 68, height: 68, borderRadius: 22, backgroundColor: colors.ink2, alignItems: 'center', justifyContent: 'center' },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
   checkbox: { width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: '#5B7A88', alignItems: 'center', justifyContent: 'center' },
-});
+}));

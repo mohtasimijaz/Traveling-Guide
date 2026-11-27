@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Linking, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AreaPicker, BudgetChips, CategoryTiles } from '@/components/Controls';
 import { PlaceCard } from '@/components/PlaceCards';
@@ -16,7 +16,7 @@ import type { Category, PriceBand } from '@/lib/types';
 import { collectionPhotoKey, PHOTOS } from '@/lib/photos';
 import { useApp } from '@/state/AppContext';
 import { PhotoShade } from '@/components/PhotoShade';
-import { colors, radius } from '@/theme';
+import { colors, radius, themed } from '@/theme';
 
 
 const NEAR_RADIUS = 3000;
@@ -40,6 +40,19 @@ export default function Home() {
   const [category, setCategory] = useState<Category>('eat');
   const [budget, setBudget] = useState<PriceBand | undefined>();
   const [areaOpen, setAreaOpen] = useState(false);
+  const [locating, setLocating] = useState(false);
+  /** Back to the phone's own location after picking an area by hand. */
+  const goToMyLocation = async () => {
+    if (locating) return;
+    setLocating(true);
+    try {
+      const permission = await enableLocation();
+      // Android and iOS stop asking after "Don't allow": the phone's settings are the only way back.
+      if (permission !== 'granted') await Linking.openSettings().catch(() => {});
+    } finally {
+      setLocating(false);
+    }
+  };
   const nearby = useNearby(location.coords, NEAR_RADIUS, category);
 
   const closest = useMemo(
@@ -75,9 +88,23 @@ export default function Home() {
             </View>
           </View>
         </PressScale>
-        <PressScale onPress={() => router.push('/events')} accessibilityRole="button" accessibilityLabel={t('eventsTitle', { city: placeName })} style={styles.eventsBtn} testID="events-button">
-          <Ionicons name="calendar-outline" size={20} color={colors.sand} />
-        </PressScale>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {location.source !== 'gps' ? (
+            <PressScale
+              onPress={() => void goToMyLocation()}
+              accessibilityRole="button"
+              accessibilityLabel={t('useCurrentLocation')}
+              accessibilityState={{ busy: locating }}
+              style={styles.locateBtn}
+              testID="locate-button"
+            >
+              {locating ? <ActivityIndicator size="small" color={colors.sea} /> : <Ionicons name="locate" size={21} color={colors.sea} />}
+            </PressScale>
+          ) : null}
+          <PressScale onPress={() => router.push('/events')} accessibilityRole="button" accessibilityLabel={t('eventsTitle', { city: placeName })} style={styles.eventsBtn} testID="events-button">
+            <Ionicons name="calendar-outline" size={20} color={colors.cream} />
+          </PressScale>
+        </View>
       </FadeIn>
 
       {location.source === 'gps' && location.approximate ? (
@@ -91,7 +118,7 @@ export default function Home() {
           <Banner text={t('cityComingSoon', { city: city || areaName })} />
         </View>
       ) : location.source !== 'gps' ? (
-        <PressScale onPress={() => void enableLocation()} accessibilityRole="button" testID="location-banner">
+        <PressScale onPress={() => void goToMyLocation()} accessibilityRole="button" testID="location-banner">
           <Banner
             text={`${t(location.permission === 'granted' ? 'showingArea' : 'locationOff', { area: areaName })} ${t('useMyLocation')} →`}
           />
@@ -110,7 +137,7 @@ export default function Home() {
       <FadeIn delay={120}>
         <PressScale onPress={() => openSearch()} accessibilityRole="search" accessibilityLabel={t('searchPlaceholder')} style={styles.search} testID="home-search">
           <Ionicons name="search" size={20} color={colors.ink} />
-          <Txt size={15} color="#6B7A81" style={{ flex: 1 }}>
+          <Txt size={15} color={colors.muted} style={{ flex: 1 }}>
             {t('searchPlaceholder')}
           </Txt>
           <View style={styles.searchBtn}>
@@ -128,7 +155,7 @@ export default function Home() {
             <Txt w="extrabold" size={16} color={colors.ink}>
               {t('planMyDay')}
             </Txt>
-            <Txt size={13} color="#5B3A2E">
+            <Txt size={13} color={colors.planText}>
               {t('planMyDaySub')}
             </Txt>
           </View>
@@ -229,20 +256,27 @@ export default function Home() {
         ))}
       </FadeIn>
 
-      <AreaPicker visible={areaOpen} onClose={() => setAreaOpen(false)} onPick={chooseArea} />
+      <AreaPicker
+        visible={areaOpen}
+        onClose={() => setAreaOpen(false)}
+        onPick={chooseArea}
+        onUseMyLocation={() => void goToMyLocation()}
+        usingMyLocation={location.source === 'gps'}
+      />
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   locRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1, marginRight: 12 },
-  eventsBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
-  search: { height: 56, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: '#E6DFD3', flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 18, paddingRight: 7 },
+  locateBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.sea, alignItems: 'center', justifyContent: 'center' },
+  eventsBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.inkBg, alignItems: 'center', justifyContent: 'center' },
+  search: { height: 56, borderRadius: 18, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.fieldBorder, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 18, paddingRight: 7 },
   searchBtn: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.sea, alignItems: 'center', justifyContent: 'center' },
-  planCard: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: '#FFD9C9', borderRadius: 20, padding: 16 },
+  planCard: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.planCard, borderRadius: 20, padding: 16 },
   planIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.coral, alignItems: 'center', justifyContent: 'center' },
-  inlineError: { backgroundColor: colors.white, borderRadius: radius.lg, padding: 18, gap: 8, borderWidth: 1, borderColor: colors.line },
-  collection: { backgroundColor: colors.ink, borderRadius: 24, padding: 18, height: 168, justifyContent: 'flex-end', overflow: 'hidden' },
+  inlineError: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 18, gap: 8, borderWidth: 1, borderColor: colors.line },
+  collection: { backgroundColor: colors.inkBg, borderRadius: 24, padding: 18, height: 168, justifyContent: 'flex-end', overflow: 'hidden' },
   collectionIcon: { position: 'absolute', right: 14, top: 14, width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(11,31,42,0.45)', alignItems: 'center', justifyContent: 'center' },
-});
+}));

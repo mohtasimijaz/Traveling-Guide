@@ -3,6 +3,7 @@ import { Linking, StyleSheet, View } from 'react-native';
 import { WebView as RNWebView } from 'react-native-webview';
 import { buildMapHtml, safeJson, type MapPin } from '@/lib/mapHtml';
 import type { LatLng } from '@/lib/types';
+import { colors, currentScheme } from '@/theme';
 
 export interface MapHandle {
   setPins: (pins: MapPin[], selectedId?: string | null) => void;
@@ -31,11 +32,13 @@ const WebView = RNWebView as unknown as React.ComponentType<Record<string, unkno
 /** MapLibre map in a WebView (native). The web build uses MapView.web.tsx. */
 export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(props, ref) {
   const web = useRef<{ injectJavaScript: (js: string) => void } | null>(null);
-  // The page is built once; later updates go through messages so the map never reloads.
+  // The page is built once (and again only when the theme changes); later updates go through
+  // messages so the map never reloads.
+  const dark = currentScheme() === 'dark';
   const html = useMemo(
-    () => buildMapHtml({ center: props.initialCenter, zoom: props.initialZoom, user: props.user, pins: props.pins, selectedId: props.selectedId }),
+    () => buildMapHtml({ center: props.initialCenter, zoom: props.initialZoom, user: props.user, pins: props.pins, selectedId: props.selectedId, dark }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
+    [dark]
   );
   const send = (msg: object) => web.current?.injectJavaScript(`window.__receive && window.__receive(${safeJson(msg)});true;`);
 
@@ -68,7 +71,7 @@ export const MapView = forwardRef<MapHandle, MapViewProps>(function MapView(prop
         javaScriptEnabled
         domStorageEnabled
         setSupportMultipleWindows={false}
-        style={{ backgroundColor: '#ECE6DA' }}
+        style={{ backgroundColor: colors.mapBg }}
         onShouldStartLoadWithRequest={(req: { url: string }) => {
           if (req.url.startsWith('https://karachiguide.local') || req.url === 'about:blank') return true;
           // Links inside the map (e.g. map attribution) open in the browser, not inside the map.

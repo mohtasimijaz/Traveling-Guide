@@ -9,7 +9,7 @@ import { cityById, cityName, cityNeedsLabel, localAreaName } from '@/lib/regions
 import { hasPrices, priceLabel } from '@/lib/price';
 import type { Place } from '@/lib/types';
 import { useApp } from '@/state/AppContext';
-import { categoryStyle, colors, radius } from '@/theme';
+import { categoryStyle, colors, radius, themed } from '@/theme';
 import { Illustration } from './Illustration';
 import { Txt } from './ui';
 
@@ -21,7 +21,7 @@ export function PriceBadge({ place, compact }: { place: Place; compact?: boolean
   if (!label) {
     return (
       <View style={[styles.badge, styles.badgeUnknown]} testID="price-badge-unknown">
-        <Txt w="bold" size={12} color="#4F5E65">
+        <Txt w="bold" size={12} color={colors.muted}>
           {t('priceUnknown')}
         </Txt>
       </View>
@@ -46,7 +46,7 @@ export function HoursLine({ place, now }: { place: Place; now?: Date }) {
   return (
     <View style={styles.row}>
       <View style={[styles.dot, { backgroundColor: dot }]} />
-      <Txt size={13} w="semibold" color="#3B4A51">
+      <Txt size={13} w="semibold" color={colors.text2}>
         {status ? status.label : t('hoursUnknown')}
       </Txt>
     </View>
@@ -71,7 +71,7 @@ export function PlaceImage({ place, width, height, style }: { place: Place; widt
       {place.photoUrl ? (
         <Image source={{ uri: place.photoUrl }} style={{ width, height }} contentFit="cover" transition={250} accessibilityIgnoresInvertColors />
       ) : (
-        <Illustration category={place.category} kind={place.kind} width={width} height={height} />
+        <Illustration place={place} width={width} height={height} />
       )}
     </View>
   );
@@ -112,7 +112,7 @@ export function KindLabel({ place }: { place: Place }) {
 /** Google's required credit for its place information when it isn't shown on a Google map. */
 export function GoogleMark() {
   return (
-    <Txt size={11} w="semibold" color="#5F6368" testID="google-mark" accessibilityLabel="Information from Google Maps">
+    <Txt size={11} w="semibold" color={colors.muted} testID="google-mark" accessibilityLabel="Information from Google Maps">
       Google Maps
     </Txt>
   );
@@ -133,9 +133,9 @@ export function RatingLine({ place }: { place: Place }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   badge: { alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill },
-  badgeUnknown: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#B9B1A2' },
+  badgeUnknown: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.dashed },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-});
+}));

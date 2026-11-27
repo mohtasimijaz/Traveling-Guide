@@ -16,7 +16,7 @@ import type { Category, Place, PriceBand, SortKey } from '@/lib/types';
 import { placesService } from '@/services/places';
 import { nearbyLimit } from '@/services/placesService';
 import { useApp } from '@/state/AppContext';
-import { colors } from '@/theme';
+import { colors, themed } from '@/theme';
 
 const RADII = [1000, 3000, 5000, 10000, 25000, 50000];
 /** Browsing without a chosen distance shows what is within 3 km. */
@@ -109,7 +109,7 @@ export default function SearchScreen() {
   const header = (
     <View style={{ gap: 14, paddingBottom: 12 }}>
       <View style={styles.topRow}>
-        <IconButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} bg={colors.white} testID="back" />
+        <IconButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} bg={colors.card} testID="back" />
         <SearchField value={query} onChangeText={setQuery} placeholder={t('searchPlaceholder')} autoFocus={!params.q && !params.category} />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }} style={{ marginHorizontal: -20, flexGrow: 0 }}>
@@ -208,7 +208,7 @@ export default function SearchScreen() {
           testID="show-map"
         >
           <Ionicons name="map-outline" size={20} color={colors.coral} />
-          <Txt w="extrabold" size={15} color={colors.sand}>
+          <Txt w="extrabold" size={15} color={colors.cream}>
             {t('showOnMap')}
           </Txt>
         </PressScale>
@@ -217,9 +217,9 @@ export default function SearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   countRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sortBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6 },
-  mapBtn: { position: 'absolute', alignSelf: 'center', height: 52, paddingHorizontal: 22, borderRadius: 26, backgroundColor: colors.ink, flexDirection: 'row', alignItems: 'center', gap: 10 },
-});
+  mapBtn: { position: 'absolute', alignSelf: 'center', height: 52, paddingHorizontal: 22, borderRadius: 26, backgroundColor: colors.inkBg, flexDirection: 'row', alignItems: 'center', gap: 10 },
+}));

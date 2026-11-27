@@ -5,7 +5,7 @@ import { Button, Chip, IconButton, Txt } from '@/components/ui';
 import { formatClock } from '@/lib/openingHours';
 import { setHalf, stepTime } from '@/lib/planTime';
 import { useApp } from '@/state/AppContext';
-import { colors, radius } from '@/theme';
+import { colors, radius, themed } from '@/theme';
 
 /**
  * Picks any time of day: hour and minute steppers (minutes in 5s) and am/pm. Built from the app's
@@ -100,11 +100,11 @@ function Stepper({ label, value, onDown, onUp, testID }: { label: string; value:
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   display: { alignItems: 'center', gap: 2, paddingVertical: 4 },
   row: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-start', gap: 10 },
   stepper: { alignItems: 'center', gap: 6 },
   stepperRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  stepperValue: { minWidth: 58, height: 50, borderRadius: radius.md, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
+  stepperValue: { minWidth: 58, height: 50, borderRadius: radius.md, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
   half: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
-});
+}));

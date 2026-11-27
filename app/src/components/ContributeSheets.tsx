@@ -105,7 +105,7 @@ export function ContributeSheet({ kind, place, onClose }: { kind: ContributeKind
           }}
           keyboardType="number-pad"
           placeholder={t('amountPlaceholder')}
-          placeholderTextColor="#9AA6AB"
+          placeholderTextColor={colors.placeholder}
           maxLength={9}
           accessibilityLabel={t('reportPriceTitle')}
           testID="amount-input"
@@ -135,7 +135,7 @@ export function ContributeSheet({ kind, place, onClose }: { kind: ContributeKind
           value={comment}
           onChangeText={setComment}
           placeholder={t('commentPlaceholder')}
-          placeholderTextColor="#9AA6AB"
+          placeholderTextColor={colors.placeholder}
           multiline
           maxLength={500}
           testID="comment-input"
@@ -194,7 +194,7 @@ export function ContributeSheet({ kind, place, onClose }: { kind: ContributeKind
             <Chip key={k} label={t(`problem_${k}`)} selected={problem === k} onPress={() => setProblem(k)} testID={`problem-${k}`} />
           ))}
         </View>
-        <TextInput value={comment} onChangeText={setComment} placeholder={t('commentPlaceholder')} placeholderTextColor="#9AA6AB" maxLength={500} style={inputStyle} />
+        <TextInput value={comment} onChangeText={setComment} placeholder={t('commentPlaceholder')} placeholderTextColor={colors.placeholder} maxLength={500} style={inputStyle} />
         {error ? <Txt size={13} color={colors.danger}>{error}</Txt> : null}
         <Button
           label={t('submit')}

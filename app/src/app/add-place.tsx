@@ -76,7 +76,7 @@ export default function AddPlace() {
                 <Chip key={c} label={t(`cat_${c}` as StringKey)} selected={category === c} onPress={() => setCategory(c)} />
               ))}
             </View>
-            <TextInput value={notes} onChangeText={setNotes} placeholder={t('placeNotes')} placeholderTextColor="#9AA6AB" maxLength={500} multiline style={[inputStyle, { height: 90, paddingTop: 14, textAlignVertical: 'top' }]} />
+            <TextInput value={notes} onChangeText={setNotes} placeholder={t('placeNotes')} placeholderTextColor={colors.placeholder} maxLength={500} multiline style={[inputStyle, { height: 90, paddingTop: 14, textAlignVertical: 'top' }]} />
             <Txt size={13} color={colors.muted} style={{ lineHeight: 19 }}>
               {t('placeLocationNote')}
             </Txt>

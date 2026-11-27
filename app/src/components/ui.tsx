@@ -15,7 +15,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import { colors, fonts, radius } from '@/theme';
+import { colors, fonts, radius, themed } from '@/theme';
 
 type Weight = keyof typeof fonts;
 
@@ -86,7 +86,7 @@ export function Chip({ label, selected, onPress, testID }: { label: string; sele
       accessibilityState={{ selected: !!selected }}
       style={[styles.chip, selected ? styles.chipOn : styles.chipOff]}
     >
-      <Txt w="bold" size={14} color={selected ? colors.white : colors.ink}>
+      <Txt w="bold" size={14} color={selected ? colors.selectedText : colors.ink}>
         {label}
       </Txt>
     </PressScale>
@@ -115,8 +115,8 @@ export function Button({
   testID?: string;
   accessibilityLabel?: string;
 }) {
-  const bg = { primary: colors.sea, accent: colors.coral, outline: 'transparent', outlineLight: 'transparent', dark: colors.ink }[variant];
-  const fg = { primary: colors.white, accent: colors.ink, outline: colors.ink, outlineLight: colors.sand, dark: colors.sand }[variant];
+  const bg = { primary: colors.sea, accent: colors.coral, outline: 'transparent', outlineLight: 'transparent', dark: colors.inkBg }[variant];
+  const fg = { primary: colors.white, accent: colors.night, outline: colors.ink, outlineLight: colors.cream, dark: colors.cream }[variant];
   return (
     <PressScale
       onPress={loading ? undefined : onPress}
@@ -145,7 +145,7 @@ export function IconButton({
   onPress,
   label,
   color = colors.ink,
-  bg = colors.white,
+  bg = colors.card,
   size = 46,
   testID,
 }: {
@@ -210,7 +210,7 @@ export function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
     loop.start();
     return () => loop.stop();
   }, [v]);
-  return <Animated.View style={[{ backgroundColor: '#E8E1D5', borderRadius: radius.md, opacity: v }, style]} />;
+  return <Animated.View style={[{ backgroundColor: colors.skeleton, borderRadius: radius.md, opacity: v }, style]} />;
 }
 
 export function EmptyState({ icon, title, body, action }: { icon: keyof typeof Ionicons.glyphMap; title: string; body?: string; action?: React.ReactNode }) {
@@ -260,14 +260,14 @@ export function SectionTitle({ title, action, onAction, style }: { title: string
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   chip: { height: 40, paddingHorizontal: 16, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
-  chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
-  chipOff: { backgroundColor: colors.white, borderColor: colors.lineStrong },
+  chipOn: { backgroundColor: colors.selectedBg, borderColor: colors.selectedBg },
+  chipOff: { backgroundColor: colors.card, borderColor: colors.lineStrong },
   button: { height: 56, borderRadius: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 18 },
-  buttonOutline: { borderWidth: 1.5, borderColor: '#D9D1C3' },
+  buttonOutline: { borderWidth: 1.5, borderColor: colors.outlineBorder },
   empty: { alignItems: 'center', gap: 10, paddingVertical: 40, paddingHorizontal: 24 },
   emptyIcon: { width: 64, height: 64, borderRadius: 22, backgroundColor: colors.seaTint, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.md },
   sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
-});
+}));

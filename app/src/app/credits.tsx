@@ -7,7 +7,7 @@ import { IconButton, Txt } from '@/components/ui';
 import { safeUrl } from '@/lib/osm';
 import { PHOTO_CREDITS, PHOTOS } from '@/lib/photos';
 import { useApp } from '@/state/AppContext';
-import { colors, radius } from '@/theme';
+import { colors, radius, themed } from '@/theme';
 
 /** Every photo used across the app, with its author and licence, as the licences require. */
 export default function Credits() {
@@ -43,7 +43,7 @@ export default function Credits() {
   );
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.white, borderRadius: radius.md, padding: 10, borderWidth: 1, borderColor: colors.line },
+const styles = themed(() => StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.card, borderRadius: radius.md, padding: 10, borderWidth: 1, borderColor: colors.line },
   thumb: { width: 64, height: 48, borderRadius: 10, backgroundColor: colors.line },
-});
+}));

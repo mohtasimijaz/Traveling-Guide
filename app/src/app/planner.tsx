@@ -22,7 +22,7 @@ import { deletePlan, loadPlans, savePlan, type PlanForm, type SavedPlan } from '
 import { routes } from '@/services/route';
 import { loadPlannerSettings } from '@/services/settings';
 import { useApp } from '@/state/AppContext';
-import { colors, radius } from '@/theme';
+import { colors, radius, themed } from '@/theme';
 
 const START_HOURS = [8, 10, 12, 14, 16];
 const END_HOURS = [15, 18, 20, 21, 22, 23];
@@ -413,7 +413,7 @@ export default function Planner() {
                     setError(null);
                   }}
                   placeholder={String(DEFAULT_KM_PER_LITRE[transport as 'own_car' | 'own_bike'])}
-                  placeholderTextColor="#9AA6AB"
+                  placeholderTextColor={colors.placeholder}
                   keyboardType="decimal-pad"
                   style={inputStyle}
                   accessibilityLabel={t('kmPerLitre')}
@@ -537,7 +537,7 @@ function PlanView({
         <Txt w="bold" size={12} color={colors.mutedOnDark} style={{ letterSpacing: 0.6 }}>
           {t('planTotal').toUpperCase()}
         </Txt>
-        <Txt w="extrabold" size={34} color={colors.sand} testID="plan-total">
+        <Txt w="extrabold" size={34} color={colors.cream} testID="plan-total">
           {formatRs(plan.total)}
         </Txt>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -693,7 +693,7 @@ function CostBreakdown({ plan, form, label }: { plan: Plan; form: PlanForm; labe
       const body = (
         <View style={[styles.costItem, i > 0 && styles.costItemDivider]}>
           <View style={{ flex: 1, gap: 2 }}>
-            <Txt w="bold" size={14} color={colors.sand} numberOfLines={2}>
+            <Txt w="bold" size={14} color={colors.cream} numberOfLines={2}>
               {title}
             </Txt>
             {details.map((d) => (
@@ -702,7 +702,7 @@ function CostBreakdown({ plan, form, label }: { plan: Plan; form: PlanForm; labe
               </Txt>
             ))}
           </View>
-          <Txt w="bold" size={14} color={colors.sand}>
+          <Txt w="bold" size={14} color={colors.cream}>
             {formatRs(item.amount)}
           </Txt>
         </View>
@@ -741,7 +741,7 @@ function CostBreakdown({ plan, form, label }: { plan: Plan; form: PlanForm; labe
                 {r.title}
               </Txt>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Txt w="bold" size={13} color={colors.sand}>
+                <Txt w="bold" size={13} color={colors.cream}>
                   {formatRs(r.amount)}
                 </Txt>
                 <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={colors.mutedOnDark} />
@@ -786,22 +786,22 @@ function LegLine({ leg, transport }: { leg: Leg; transport: Transport }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  card: { backgroundColor: colors.white, borderRadius: radius.lg, padding: 16, gap: 12, borderWidth: 1, borderColor: colors.line },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: 16, gap: 12, borderWidth: 1, borderColor: colors.line },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14 },
-  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.white, borderRadius: radius.md, padding: 12, borderWidth: 1, borderColor: colors.line },
-  summary: { backgroundColor: colors.ink, borderRadius: 24, padding: 20, gap: 6 },
+  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.card, borderRadius: radius.md, padding: 12, borderWidth: 1, borderColor: colors.line },
+  summary: { backgroundColor: colors.inkBg, borderRadius: 24, padding: 20, gap: 6 },
   breakdown: { marginTop: 10, gap: 6, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.12)', paddingTop: 10 },
   breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 },
   costList: { backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4, marginTop: 2, marginBottom: 6 },
   costItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 10 },
   costItemDivider: { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)' },
-  stop: { flexDirection: 'row', gap: 12, backgroundColor: colors.white, borderRadius: radius.lg, padding: 14, borderWidth: 1, borderColor: colors.line },
+  stop: { flexDirection: 'row', gap: 12, backgroundColor: colors.card, borderRadius: radius.lg, padding: 14, borderWidth: 1, borderColor: colors.line },
   stopTime: { alignItems: 'center', gap: 8, width: 64 },
   stopIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.sea, alignItems: 'center', justifyContent: 'center' },
   stopActions: { flexDirection: 'row', gap: 8, marginTop: 4, flexWrap: 'wrap' },
   leg: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 36, paddingVertical: 6 },
   legRail: { position: 'absolute', left: 31, top: 0, bottom: 0, width: 2, backgroundColor: colors.lineStrong },
-});
+}));

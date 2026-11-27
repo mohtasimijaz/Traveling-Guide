@@ -22,7 +22,7 @@ import { listReviews, type Review } from '@/services/contributions';
 import { photosFor, type PlacePhoto } from '@/services/photos';
 import { placesService } from '@/services/places';
 import { useApp } from '@/state/AppContext';
-import { categoryStyle, colors, radius } from '@/theme';
+import { categoryStyle, colors, radius, themed } from '@/theme';
 
 const HERO = 320;
 
@@ -110,7 +110,7 @@ export default function PlaceDetails() {
               ))}
             </ScrollView>
           ) : (
-            <Illustration category={place.category} kind={place.kind} width={width} height={HERO} />
+            <Illustration place={place} width={width} height={HERO} />
           )}
           {photos[0]?.credit ? (
             <View style={styles.credit}>
@@ -231,10 +231,10 @@ export default function PlaceDetails() {
           ) : null}
 
           {place.tips ? (
-            <View style={[styles.card, { backgroundColor: colors.ink, flexDirection: 'row', gap: 12 }]}>
+            <View style={[styles.card, { backgroundColor: colors.inkBg, flexDirection: 'row', gap: 12 }]}>
               <Ionicons name="bulb-outline" size={22} color={colors.coral} />
               <View style={{ flex: 1, gap: 4 }}>
-                <Txt w="extrabold" size={14} color={colors.sand}>
+                <Txt w="extrabold" size={14} color={colors.cream}>
                   {t('goodToKnow')}
                 </Txt>
                 <Txt size={13} color="#C5D3DA" style={{ lineHeight: 20 }}>
@@ -278,13 +278,13 @@ export default function PlaceDetails() {
                       <Txt w="bold" size={14}>
                         {r.author}
                       </Txt>
-                      <Txt size={13} color="#B07D00">
+                      <Txt size={13} color={colors.warnText}>
                         {'★'.repeat(r.rating)}
                         {'☆'.repeat(5 - r.rating)}
                       </Txt>
                     </View>
                     {r.comment ? (
-                      <Txt size={14} color="#3B4A51" style={{ lineHeight: 20 }}>
+                      <Txt size={14} color={colors.text2} style={{ lineHeight: 20 }}>
                         {r.comment}
                       </Txt>
                     ) : null}
@@ -324,7 +324,7 @@ export default function PlaceDetails() {
             icon="call-outline"
             label={t('call')}
             size={58}
-            bg={colors.white}
+            bg={colors.card}
             onPress={() => {
               track('call', { placeId: place.id });
               Linking.openURL(telUrl(place.phone!)).catch(() => {});
@@ -340,15 +340,15 @@ export default function PlaceDetails() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   credit: { position: 'absolute', right: 16, bottom: 40, backgroundColor: 'rgba(11,31,42,0.7)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
   sheet: { marginTop: -28, backgroundColor: colors.sand, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, paddingTop: 24, gap: 18 },
   tag: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
-  priceCard: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 20, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  priceCard: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: 20, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14 },
   priceIcon: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   stats: { flexDirection: 'row', gap: 10 },
-  stat: { flex: 1, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 18, padding: 12, gap: 5 },
-  card: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 18, padding: 14, gap: 8 },
+  stat: { flex: 1, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: 18, padding: 12, gap: 5 },
+  card: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.line, borderRadius: 18, padding: 14, gap: 8 },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   floatTop: { position: 'absolute', left: 20, right: 20, flexDirection: 'row', justifyContent: 'space-between' },
   bottomBar: {
@@ -356,7 +356,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: colors.white,
+    backgroundColor: colors.card,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 20,
@@ -366,5 +366,5 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: colors.line,
   },
-});
+}));
 

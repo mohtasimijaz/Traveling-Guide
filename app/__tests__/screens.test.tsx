@@ -323,6 +323,46 @@ describe('Search', () => {
 });
 
 describe('Home', () => {
+  describe('going back to my current location', () => {
+    const KARACHI_AREA = { location: { coords: SADDAR, label: 'Saddar', region: 'karachi', city: 'karachi', source: 'area', permission: 'granted' } };
+    beforeEach(() => placesService.nearby.mockResolvedValue({ places: [], fromCache: false }));
+
+    it('shows a locate button while viewing a picked area, and it returns to GPS', async () => {
+      const { app } = await renderWithApp(<Home />, KARACHI_AREA as any);
+      await fireEvent.press(screen.getByTestId('locate-button'));
+      expect(app.enableLocation).toHaveBeenCalledTimes(1);
+    });
+
+    it('hides the locate button when the app already follows the phone', async () => {
+      await renderWithApp(<Home />, { location: { ...KARACHI_AREA.location, source: 'gps' } } as any);
+      expect(screen.queryByTestId('locate-button')).toBeNull();
+    });
+
+    it('offers "Use my current location" at the top of "Choose your area"', async () => {
+      const { app } = await renderWithApp(<Home />, KARACHI_AREA as any);
+      await fireEvent.press(screen.getByTestId('location-button'));
+      expect(screen.getByText('Use my current location')).toBeTruthy();
+      expect(screen.getByText('Show places around where you are right now')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('use-current-location'));
+      expect(app.enableLocation).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows that the current location is already in use', async () => {
+      await renderWithApp(<Home />, { location: { ...KARACHI_AREA.location, source: 'gps' } } as any);
+      await fireEvent.press(screen.getByTestId('location-button'));
+      expect(screen.getByText("You're using your current location")).toBeTruthy();
+      expect(screen.getByTestId('use-current-location')).toHaveProp('accessibilityState', expect.objectContaining({ selected: true }));
+    });
+
+    it('opens the phone settings when location permission has been refused', async () => {
+      const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+      const { app } = await renderWithApp(<Home />, KARACHI_AREA as any);
+      app.enableLocation.mockResolvedValue('denied');
+      await fireEvent.press(screen.getByTestId('location-banner'));
+      await waitFor(() => expect(open).toHaveBeenCalled());
+    });
+  });
+
   it('shows nearby places for the chosen category and budget', async () => {
     placesService.nearby.mockResolvedValue({
       places: [makePlace({ id: 'a', name: 'Cheap Eats', ...north(0.4), priceBand: 1 }), makePlace({ id: 'b', name: 'Pricey Eats', ...north(0.8), priceBand: 4 })],

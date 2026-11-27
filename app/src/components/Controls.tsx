@@ -7,7 +7,7 @@ import { cityName, defaultArea, getCatalog, inBBox, regionById, regionName, type
 import type { Category, CityId, Place, PriceBand, RegionId } from '@/lib/types';
 import { placesService } from '@/services/places';
 import { useApp } from '@/state/AppContext';
-import { categoryStyle, colors, fonts, radius } from '@/theme';
+import { categoryStyle, colors, fonts, radius, themed } from '@/theme';
 import { placeWhere } from './PlaceBits';
 import { Chip, PressScale, Txt, useAnimatedValue } from './ui';
 
@@ -30,7 +30,7 @@ export function CategoryTiles({ selected, onSelect }: { selected?: Category; onS
             testID={`category-${c}`}
             style={[styles.tile, { backgroundColor: on ? s.solid : s.tint }]}
           >
-            <View style={[styles.tileIcon, { backgroundColor: on ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.6)' }]}>
+            <View style={[styles.tileIcon, { backgroundColor: on ? 'rgba(255,255,255,0.18)' : colors.tileBubble }]}>
               <Ionicons name={s.icon as keyof typeof Ionicons.glyphMap} size={22} color={on ? colors.white : s.text} />
             </View>
             <Txt w="bold" size={12} color={on ? colors.white : s.text}>
@@ -77,7 +77,7 @@ export function SearchField({
         onSubmitEditing={onSubmit}
         autoFocus={autoFocus}
         placeholder={placeholder}
-        placeholderTextColor="#7C8A90"
+        placeholderTextColor={colors.placeholder}
         returnKeyType="search"
         autoCorrect={false}
         maxLength={100}
@@ -87,7 +87,7 @@ export function SearchField({
       />
       {value ? (
         <Pressable onPress={() => onChangeText('')} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10}>
-          <Ionicons name="close-circle" size={18} color="#9AA6AB" />
+          <Ionicons name="close-circle" size={18} color={colors.placeholder} />
         </Pressable>
       ) : null}
     </View>
@@ -171,7 +171,21 @@ function useRegionSearch(region: Region, query: string) {
   return { areas, places, searching: q.length >= 2 && found?.key !== key };
 }
 
-export function AreaPicker({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (a: Area) => void }) {
+export function AreaPicker({
+  visible,
+  onClose,
+  onPick,
+  onUseMyLocation,
+  usingMyLocation,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onPick: (a: Area) => void;
+  /** Shows "Use my current location" at the top, to go back to GPS after picking an area by hand. */
+  onUseMyLocation?: () => void;
+  /** True while the app already follows the phone's location. */
+  usingMyLocation?: boolean;
+}) {
   const { t, lang, location } = useApp();
   // The tab the user picked; until then, the region they are in.
   const [picked, setPicked] = useState<RegionId | null>(null);
@@ -198,6 +212,31 @@ export function AreaPicker({ visible, onClose, onPick }: { visible: boolean; onC
     : areaRows(region.id);
   return (
     <Sheet visible={visible} onClose={close} title={t('chooseArea')}>
+      {onUseMyLocation ? (
+        <Pressable
+          onPress={() => {
+            onUseMyLocation();
+            close();
+          }}
+          accessibilityRole="button"
+          accessibilityState={{ selected: !!usingMyLocation }}
+          testID="use-current-location"
+          style={({ pressed }) => [styles.myLocation, usingMyLocation && styles.myLocationOn, pressed && { opacity: 0.8 }]}
+        >
+          <View style={[styles.myLocationIcon, usingMyLocation && { backgroundColor: colors.white }]}>
+            <Ionicons name="locate" size={20} color={usingMyLocation ? colors.sea : colors.white} />
+          </View>
+          <View style={{ flex: 1, gap: 1 }}>
+            <Txt w="bold" size={15} color={usingMyLocation ? colors.white : colors.ink}>
+              {t('useCurrentLocation')}
+            </Txt>
+            <Txt size={12} color={usingMyLocation ? '#DDEFEF' : colors.muted}>
+              {t(usingMyLocation ? 'usingCurrentLocation' : 'useCurrentLocationSub')}
+            </Txt>
+          </View>
+          {usingMyLocation ? <Ionicons name="checkmark-circle" size={22} color={colors.white} /> : <Ionicons name="chevron-forward" size={18} color={colors.sea} />}
+        </Pressable>
+      ) : null}
       {/* One tab per region from the city list; scrolls sideways as cities are added. */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.regionTabs} style={{ flexGrow: 0 }} accessibilityRole="tablist">
         {getCatalog().regions.map((r) => (
@@ -273,31 +312,34 @@ export function Stars({ value, onChange, size = 34 }: { value: number; onChange:
   );
 }
 
-export const inputStyle = {
+export const inputStyle = themed(() => ({
   height: 52,
   borderRadius: radius.md,
   borderWidth: 1.5,
   borderColor: colors.lineStrong,
-  backgroundColor: colors.white,
+  backgroundColor: colors.card,
   paddingHorizontal: 16,
   fontFamily: fonts.semibold,
   fontSize: 16,
   color: colors.ink,
-} as const;
+}) as const);
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   tiles: { flexDirection: 'row', gap: 10 },
   tile: { flex: 1, height: 92, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', gap: 8 },
   tileIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   chipRow: { gap: 8, paddingHorizontal: 20 },
   bleed: { marginHorizontal: -20, flexGrow: 0 },
-  searchField: { height: 50, flex: 1, borderRadius: radius.md, backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.sea, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
+  searchField: { height: 50, flex: 1, borderRadius: radius.md, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.sea, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
   searchInput: { flex: 1, fontFamily: fonts.semibold, fontSize: 16, color: colors.ink, paddingVertical: 0, height: '100%' },
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(11,31,42,0.45)' },
+  myLocation: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.sea, backgroundColor: colors.myLocationBg },
+  myLocationOn: { backgroundColor: colors.sea, borderColor: colors.sea },
+  myLocationIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.sea, alignItems: 'center', justifyContent: 'center' },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: colors.sand, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10, gap: 14 },
-  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#DCD5C8' },
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.handle },
   sheetHeader: { flexDirection: 'row', alignItems: 'center' },
   regionTabs: { flexDirection: 'row', gap: 8 },
   cityHeader: { letterSpacing: 1, paddingTop: 14, paddingBottom: 4, paddingHorizontal: 6 },
   areaRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, paddingHorizontal: 6, borderBottomWidth: 1, borderBottomColor: colors.line },
-});
+}));

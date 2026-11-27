@@ -184,6 +184,30 @@ describe('location and region', () => {
     expect(where(s)).toBe('Raja Bazaar|twin|rawalpindi|area');
   });
 
+  it('"Use my current location" goes back to GPS from an area picked by hand, and follows the user again', async () => {
+    let onFix: (p: { lat: number; lng: number }) => void = () => {};
+    location.watchPosition.mockImplementation(async (cb: typeof onFix) => {
+      onFix = cb;
+      return () => {};
+    });
+    location.currentPosition.mockResolvedValue({ lat: 33.7205, lng: 73.0552 });
+    function Back() {
+      const { enableLocation } = useApp();
+      return <Text testID="back-to-gps" onPress={() => void enableLocation()} />;
+    }
+    const s = await render(<AppProvider><Probe /><Back /></AppProvider>);
+    await waitFor(() => expect(where(s)).toBe('F-7|twin|islamabad|gps'));
+    await act(async () => s.getByTestId('pick').props.onPress());
+    expect(where(s)).toBe('Raja Bazaar|twin|rawalpindi|area');
+    // Without closing the app:
+    await act(async () => s.getByTestId('back-to-gps').props.onPress());
+    await waitFor(() => expect(where(s)).toBe('F-7|twin|islamabad|gps'));
+    expect(location.requestPermission).toHaveBeenCalled();
+    // Live tracking works again: walking 400 m moves the position.
+    await act(async () => onFix({ lat: 33.7241, lng: 73.0552 }));
+    expect(s.getByTestId('spot-label').props.children).toContain('33.7241');
+  });
+
   it('detects Rawalpindi from GPS', async () => {
     location.currentPosition.mockResolvedValue({ lat: 33.6132, lng: 73.0562 });
     location.areaLabel.mockResolvedValue({ area: 'Raja Bazaar', exact: true });
