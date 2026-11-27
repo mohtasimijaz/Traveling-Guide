@@ -230,7 +230,7 @@ export default function Home() {
         {collections.map((c, i) => (
           <PressScale
             key={c.key}
-            onPress={() => router.push({ pathname: '/search', params: { q: c.query, category: c.category } })}
+            onPress={() => router.push({ pathname: '/search', params: { q: c.query, category: c.category, sort: 'distance' } })}
             accessibilityRole="button"
             accessibilityLabel={lang === 'ur' ? c.titleUr : c.title}
             testID={`collection-${c.key}`}

@@ -1,11 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, Share, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContributeSheet, type ContributeKind } from '@/components/ContributeSheets';
 import { Illustration } from '@/components/Illustration';
+import { RealPhoto } from '@/components/RealPhoto';
 import { KindLabel } from '@/components/PlaceBits';
 import { Button, Chip, EmptyState, FadeIn, IconButton, Skeleton, Txt } from '@/components/ui';
 import { useRoadRoute } from '@/hooks/useRoadRoutes';
@@ -106,7 +106,14 @@ export default function PlaceDetails() {
           {photos.length ? (
             <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
               {photos.map((p) => (
-                <Image key={p.url} source={{ uri: p.url }} style={{ width, height: HERO }} contentFit="cover" transition={300} accessibilityLabel={place.name} />
+                <RealPhoto
+                  key={p.url}
+                  url={p.url}
+                  style={{ width, height: HERO }}
+                  accessibilityLabel={place.name}
+                  // A photo that can't load at all is dropped; with none left, the sample photo shows.
+                  onFailed={() => setPhotos((cur) => cur.filter((x) => x.url !== p.url))}
+                />
               ))}
             </ScrollView>
           ) : (

@@ -3,7 +3,8 @@ import { greetingKey, STRINGS, translate } from '@/lib/i18n';
 import { nominatimReverseUrl, parseNominatim } from '@/lib/reverse';
 import { photonAreaLabel, photonReverseUrl, photonSearchUrl, photonSpot, photonToPlaces } from '@/lib/photon';
 import { placeToImportRow, rowToEvent, rowToPlace } from '@/lib/rows';
-import { commonsFileUrl, imageFromEntity, wikidataEntityUrl } from '@/lib/wikimedia';
+import { md5 } from '@/lib/md5';
+import { commonsFileNameFromUrl, commonsFileUrl, commonsOriginalUrl, imageFromEntity, photoUrlsFor, wikidataEntityUrl } from '@/lib/wikimedia';
 import { makePlace } from '../test-utils/helpers';
 
 describe('translations', () => {
@@ -117,6 +118,33 @@ describe('Wikimedia photos', () => {
     expect(wikidataEntityUrl('Q5')).toBe('https://www.wikidata.org/wiki/Special:EntityData/Q5.json');
     expect(imageFromEntity({ entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Mazar-e-Quaid.jpg' } } }] } } } }, 'Q5')).toBe('Mazar-e-Quaid.jpg');
     expect(imageFromEntity({ entities: {} }, 'Q5')).toBeNull();
-    expect(commonsFileUrl('Frere Hall (Karachi).jpg', 800)).toBe('https://commons.wikimedia.org/wiki/Special:FilePath/Frere_Hall_(Karachi).jpg?width=800');
+    // Photos come from Wikimedia's file server, never the commons.wikimedia.org address some networks block.
+    expect(commonsFileUrl('Frere Hall (Karachi).jpg')).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/9/9e/Frere_Hall_(Karachi).jpg/960px-Frere_Hall_(Karachi).jpg');
+    expect(commonsOriginalUrl('Frere Hall (Karachi).jpg')).toBe('https://upload.wikimedia.org/wikipedia/commons/9/9e/Frere_Hall_(Karachi).jpg');
+  });
+
+  it('turns any Commons photo link into file-server links: resized, then the original', () => {
+    const blocked = 'https://commons.wikimedia.org/wiki/Special:FilePath/A_Pakistani_Gate.jpg?width=1000';
+    expect(commonsFileNameFromUrl(blocked)).toBe('A_Pakistani_Gate.jpg');
+    expect(photoUrlsFor(blocked)).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/thumb/d/d0/A_Pakistani_Gate.jpg/960px-A_Pakistani_Gate.jpg',
+      'https://upload.wikimedia.org/wikipedia/commons/d/d0/A_Pakistani_Gate.jpg',
+    ]);
+    // Encoded names and names with spaces or a small first letter are the same file.
+    expect(commonsFileNameFromUrl('https://commons.wikimedia.org/wiki/Special:FilePath/Rose_and_jasmine_garden%2C_Pakistan.JPG?width=1000')).toBe('Rose_and_jasmine_garden,_Pakistan.JPG');
+    expect(commonsFileNameFromUrl('https://commons.wikimedia.org/wiki/Special:FilePath/rawat fort.JPG')).toBe('Rawat_fort.JPG');
+    expect(commonsFileNameFromUrl(photoUrlsFor(blocked)[0])).toBe('A_Pakistani_Gate.jpg');
+    // Other photos (community uploads) load from their own link.
+    expect(photoUrlsFor('https://example.supabase.co/storage/v1/object/public/place-photos/a.jpg')).toEqual(['https://example.supabase.co/storage/v1/object/public/place-photos/a.jpg']);
+    expect(commonsFileNameFromUrl('not a link')).toBeNull();
+    expect(commonsFileUrl('Map.svg')).toMatch(/960px-Map\.svg\.png$/);
+  });
+
+  it('works out file locations with a correct MD5 (also for Urdu file names)', () => {
+    expect(md5('')).toBe('d41d8cd98f00b204e9800998ecf8427e');
+    expect(md5('abc')).toBe('900150983cd24fb0d6963f7d28e17f72');
+    expect(md5('Rawat_Fort.JPG')).toBe('761b2a6c8fc9ca3a025b0677a5c14cec');
+    expect(md5('کراچی_مسجد.jpg')).toBe('78f97896c80e24dda8f7053a855f85d0');
+    expect(md5('x'.repeat(200))).toBe('30a83621ce5422fbdfdd539777458c78');
   });
 });

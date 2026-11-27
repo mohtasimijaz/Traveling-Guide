@@ -33,7 +33,7 @@ const parseBand = (v: unknown): PriceBand | undefined => {
 
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ q?: string; category?: string; band?: string; radius?: string }>();
+  const params = useLocalSearchParams<{ q?: string; category?: string; band?: string; radius?: string; sort?: string }>();
   const { t, lang, location, track } = useApp();
   const [query, setQuery] = useState(typeof params.q === 'string' ? params.q : '');
   const [debounced, setDebounced] = useState(query);
@@ -42,7 +42,8 @@ export default function SearchScreen() {
   // The distance the user picked, or null for none yet: browsing then shows 3 km, a typed search the whole region.
   const [picked, setPicked] = useState<number | null>(RADII.includes(Number(params.radius)) ? Number(params.radius) : null);
   const [openNow, setOpenNow] = useState(false);
-  const [sort, setSort] = useState<SortKey>(params.q ? 'relevance' : 'distance');
+  // A Home collection opens nearest first; a typed search opens with the best matches first.
+  const [sort, setSort] = useState<SortKey>(params.sort === 'distance' || !params.q ? 'distance' : 'relevance');
   // Results are stored with the query they answer, so "searching" is simply "answer is for another query".
   const [answer, setAnswer] = useState<{ query: string; places: Place[]; failed: boolean }>({ query: '', places: [], failed: false });
   const lastTracked = useRef('');

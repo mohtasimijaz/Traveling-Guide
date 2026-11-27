@@ -385,7 +385,7 @@ describe('Home', () => {
     await fireEvent.press(screen.getByTestId('home-search'));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/search', params: { category: 'eat' } });
     await fireEvent.press(screen.getByTestId('collection-beaches'));
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/search', params: { q: 'beach', category: 'visit' } });
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: '/search', params: { q: 'beach', category: 'visit', sort: 'distance' } });
   });
 
   it('in a city not added yet, uses the real position and says the city is coming', async () => {

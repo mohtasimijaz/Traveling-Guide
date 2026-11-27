@@ -16,6 +16,9 @@ export const nearbyLimit = (radiusM: number) => (radiusM > 10000 ? 500 : 300);
 
 /** Search stays within the user's region: 80 km covers Islamabad, Rawalpindi or all of Karachi. */
 export const SEARCH_MAX_M = 80_000;
+/** How far a search for a kind of place ("heritage", "museum") reaches: the whole city, like the 50 km distance. */
+export const KIND_SEARCH_M = 50_000;
+const KIND_SEARCH_LIMIT = 1000;
 
 export interface NearbyParams {
   center: LatLng;
@@ -271,6 +274,32 @@ export class PlacesService {
           })
           .catch(() => [])
       );
+      // A search for a kind of place ("heritage", "museum", "beach", the Home collections) means every
+      // place of that kind in the city, not only the ones whose name has the word or that are a few
+      // streets away: Faisal Masjid belongs in "Landmarks and heritage" seen from anywhere in Islamabad.
+      if (intent.category && intent.kinds?.length) {
+        const dLat = KIND_SEARCH_M / 111320;
+        const dLng = KIND_SEARCH_M / (111320 * Math.max(Math.cos((center.lat * Math.PI) / 180), 0.01));
+        const category = intent.category;
+        const kinds = intent.kinds;
+        tasks.push(
+          (async () => {
+            const { data, error } = await sb
+              .from('places')
+              .select('*')
+              .eq('category', category)
+              .in('kind', kinds)
+              .eq('is_hidden', false)
+              .gte('lat', center.lat - dLat)
+              .lte('lat', center.lat + dLat)
+              .gte('lng', center.lng - dLng)
+              .lte('lng', center.lng + dLng)
+              .limit(KIND_SEARCH_LIMIT);
+            if (error) throw error;
+            return ((data ?? []) as PlaceRow[]).map(rowToPlace).filter((p): p is Place => !!p && haversineM(center, p) <= KIND_SEARCH_M);
+          })().catch(() => [] as Place[])
+        );
+      }
     }
     const remote = (await Promise.all(tasks)).flat();
     // Database and already-loaded places carry richer data, so they go first and win the dedupe.

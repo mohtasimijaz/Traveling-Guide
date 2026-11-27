@@ -64,12 +64,24 @@ export function initialStart(nowMin: number): { day: PlanDay; start: 'now' | num
 }
 
 /** One step of the time picker's hour or minute buttons, wrapping around the clock. */
-export function stepTime(clock: number, part: 'hour' | 'minute', dir: 1 | -1, minuteStep = 5): number {
+export function stepTime(clock: number, part: 'hour' | 'minute', dir: 1 | -1, minuteStep = 1): number {
   const h = Math.floor(clock / 60);
   const m = clock % 60;
   if (part === 'hour') return ((((h + dir) % 24) + 24) % 24) * 60 + m;
   const next = (Math.round(m / minuteStep) * minuteStep + dir * minuteStep + 60) % 60;
   return h * 60 + next;
+}
+
+/** Sets the hour as typed on a 12-hour clock (1–12), keeping am/pm and the minutes. */
+export function setHour12(clock: number, hour12: number): number {
+  const h = Math.min(12, Math.max(1, Math.round(hour12))) % 12;
+  const pm = clock >= 12 * 60;
+  return (h + (pm ? 12 : 0)) * 60 + (clock % 60);
+}
+
+/** Sets the minutes as typed (0–59), keeping the hour. */
+export function setMinute(clock: number, minute: number): number {
+  return Math.floor(clock / 60) * 60 + Math.min(59, Math.max(0, Math.round(minute)));
 }
 
 /** Switches a clock time between am and pm. */

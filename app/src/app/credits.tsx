@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconButton, Txt } from '@/components/ui';
 import { safeUrl } from '@/lib/osm';
 import { PHOTO_CREDITS, PHOTOS } from '@/lib/photos';
+import { REAL_PHOTOS } from '@/lib/realPhotos';
 import { useApp } from '@/state/AppContext';
 import { colors, radius, themed } from '@/theme';
 
@@ -29,6 +30,22 @@ export default function Credits() {
       {PHOTO_CREDITS.map((c) => (
         <Pressable key={c.file} onPress={() => open(c.source)} accessibilityRole="link" testID={`credit-${c.file}`} style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}>
           <Image source={PHOTOS[c.file]} style={styles.thumb} contentFit="cover" accessibilityIgnoresInvertColors aria-hidden />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt w="bold" size={14} numberOfLines={2}>
+              {c.title}
+            </Txt>
+            <Txt size={13} color={colors.muted} numberOfLines={1}>
+              {`${c.creator} · ${c.license}`}
+            </Txt>
+          </View>
+        </Pressable>
+      ))}
+      <Txt w="extrabold" size={19} style={{ marginTop: 10 }} accessibilityRole="header">
+        {t('realPhotoCredits')}
+      </Txt>
+      {Object.entries(REAL_PHOTOS).map(([file, c]) => (
+        <Pressable key={file} onPress={() => open(c.source)} accessibilityRole="link" testID={`real-credit-${file}`} style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}>
+          <Image source={c.image} style={styles.thumb} contentFit="cover" accessibilityIgnoresInvertColors aria-hidden />
           <View style={{ flex: 1, gap: 2 }}>
             <Txt w="bold" size={14} numberOfLines={2}>
               {c.title}

@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { formatDistance, formatMinutes } from '@/lib/geo';
 import type { RoadInfo } from '@/lib/route';
@@ -11,6 +10,7 @@ import type { Place } from '@/lib/types';
 import { useApp } from '@/state/AppContext';
 import { categoryStyle, colors, radius, themed } from '@/theme';
 import { Illustration } from './Illustration';
+import { RealPhoto } from './RealPhoto';
 import { Txt } from './ui';
 
 /** Green = confirmed, amber = estimated, dashed = no data. Hidden for Essentials. */
@@ -64,12 +64,15 @@ export function distanceText(info: RoadInfo, t: ReturnType<typeof useApp>['t']):
   return `${formatDistance(info.distanceM)} (${t('straightLine')}) · ~${how}`;
 }
 
-/** Real photo when we have one, otherwise the category illustration. */
+/** Real photo when we have one (and it loads), otherwise the sample photo for that kind of place. */
 export function PlaceImage({ place, width, height, style }: { place: Place; width: number; height: number; style?: StyleProp<ViewStyle> }) {
+  // Remembered per link, so a recycled list row with another place tries its own photo again.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const real = place.photoUrl && place.photoUrl !== failedUrl ? place.photoUrl : null;
   return (
     <View style={[{ width, height, overflow: 'hidden', backgroundColor: categoryStyle[place.category].solid }, style]}>
-      {place.photoUrl ? (
-        <Image source={{ uri: place.photoUrl }} style={{ width, height }} contentFit="cover" transition={250} accessibilityIgnoresInvertColors />
+      {real ? (
+        <RealPhoto url={real} style={{ width, height }} onFailed={() => setFailedUrl(real)} />
       ) : (
         <Illustration place={place} width={width} height={height} />
       )}

@@ -19,7 +19,8 @@ export const PHOTO_KEYS = [
   'visit_bazaar', 'visit_veg_market', 'visit_cloth_market', 'visit_shrine', 'visit_tomb', 'visit_merewether', 'visit_fort',
   'visit_stupa', 'visit_frere_hall', 'visit_museum', 'visit_gallery', 'visit_theme_park', 'visit_zoo', 'visit_aquarium',
   'visit_eiffel', 'visit_mazar_quaid', 'visit_pakistan_monument', 'visit_faisal_mosque', 'visit_badshahi', 'visit_church', 'visit_temple', 'visit_gurdwara',
-  'visit_city_karachi', 'visit_city_twin',
+  'visit_monument', 'visit_gate', 'visit_haveli', 'visit_ruins', 'visit_waterfall', 'visit_hills', 'visit_village',
+  'visit_display', 'food_street', 'visit_gt_road', 'visit_ilaco_house', 'visit_icon_tower',
   // Essentials
   'need_mosque', 'need_imambargah', 'need_bank', 'need_atm', 'need_hospital', 'need_clinic', 'need_dental', 'need_eye', 'need_lab',
   'need_pharmacy', 'need_fuel', 'need_cng', 'need_supermarket', 'need_mobile', 'need_police', 'need_prison', 'need_bus', 'need_toilet',
@@ -28,6 +29,8 @@ export const PHOTO_KEYS = [
 export type PlacePhotoKey = (typeof PHOTO_KEYS)[number];
 
 export interface PhotoSubject {
+  /** Picks which of a type's photos this place shows, the same one every time. */
+  id?: string;
   category: Category;
   kind?: string;
   name?: string;
@@ -82,6 +85,7 @@ const FOOD_NAME: Rule[] = [
   [/quett?a|queta|کوئٹہ|dhaba/, 'food_chai_dhaba'],
   [/\bchai\b|\btea\b|qahwa|kahwa|piyala|pyala|chainak|\bchaye?\b|چائے|baithak|بیٹھک/, 'food_chai'],
   [/cater|buffet|banquet|marquee/, 'food_buffet'],
+  [/food street|port grand/, 'food_street'],
   [/food ?court/, 'food_food_court'],
 ];
 
@@ -145,35 +149,57 @@ function stayPhoto(text: string, kind: string): PlacePhotoKey {
   return 'stay_hotel';
 }
 
-const CITY = (city: string): PlacePhotoKey => (city === 'karachi' ? 'visit_city_karachi' : 'visit_city_twin');
 const ANIMALS = /\blions?\b|tiger|elephant|giraffe|zebra|\bdeer\b|black ?buck|chimpanzee|monkey|\bbears?\b|tortoise|turtle|ostrich|crocodile|peacock|parrot|\bsnakes?\b|hippo|rhino|\bbirds?\b|flamingo|\bwhale/;
 
-function visitPhoto(text: string, kind: string, city: string): PlacePhotoKey {
+function visitPhoto(text: string, kind: string): PlacePhotoKey | null {
   if (/eiffel/.test(text)) return 'visit_eiffel';
+  // Landmarks with a real photo of their own.
+  if (/sher shah suri|historic gt road/.test(text)) return 'visit_gt_road';
+  if (/ilaco house/.test(text)) return 'visit_ilaco_house';
+  if (/icon tower/.test(text)) return 'visit_icon_tower';
+  // Historic places whose names don't say what they are, matched to their kind by hand.
+  if (/ranchor ?e? ?lines?/.test(text)) return 'visit_haveli';
+  if (/wall of edhi|^quaid-e-azam muhammad ali jinnah\b/.test(text.trim())) return 'visit_monument';
+  if (/sarang khan gakhar|fazal shah kalyami|شیخ غلام محمد/.test(text)) return 'visit_tomb';
+  if (/roundabout/.test(text)) return 'visit_monument';
   if (/mazar[- ]?e[- ]?quaid|mausoleum of quaid|quaid[- ]?e[- ]?azam mausoleum|jinnah mausoleum/.test(text)) return 'visit_mazar_quaid';
   if (/pakistan monument/.test(text) && !/museum/.test(text)) return 'visit_pakistan_monument';
   if (/faisal (masjid|mosque)|shah faisal masjid/.test(text)) return 'visit_faisal_mosque';
   if (/badshahi/.test(text)) return 'visit_badshahi';
-  if (kind === 'zoo' || /\bzoo\b|safari park|wildlife park|bird park|aviary/.test(text) || (kind === 'attraction' && ANIMALS.test(text))) return 'visit_zoo';
+  if (/food street|port grand/.test(text)) return 'food_street';
+  if (kind === 'zoo' || /\bzoo\b|safari park|wildlife park|bird park|aviary|reptile/.test(text) || (kind === 'attraction' && ANIMALS.test(text))) return 'visit_zoo';
   // Food places that OpenStreetMap lists as historic or attractions ("Banday Bhai Halwa Paratha")
-  if (/halwa|paratha|biryani|restaurant|\bhotel\b|\bcafe\b|kabab|\bchai\b|sweets|food/.test(text)) return foodPhoto(text, '', 'restaurant');
-  if (kind === 'aquarium' || /aquarium/.test(text)) return 'visit_aquarium';
+  if (/halwa|paratha|biryani|restaurant|\bhotel\b|\bcafe\b|kabab|\bchai\b|sweets|food|\bbbq\b|tikka|karahi|pizza|burger/.test(text)) return foodPhoto(text, '', 'restaurant');
+  if (/hostel/.test(text)) return 'stay_hostel';
+  if (kind === 'aquarium' || /aquarium|fish house/.test(text)) return 'visit_aquarium';
   if (kind === 'theme_park' || /sindbad|wonderland|funland|amusement|joyland|fun ?city|play ?land|go ?kart|water ?park|aqua ?park|fun ?zone/.test(text)) return 'visit_theme_park';
-  if (/stupa|jaulian|julian|mohra moradu|sirkap|taxila|monastery|\bmounds?\b/.test(text)) return 'visit_stupa';
+  if (/stupa|jaulian|julian|mohra moradu|sirkap|taxila|monast(e|a)ry|\bmounds?\b/.test(text) && !/museum/.test(text)) return 'visit_stupa';
+  if (/wedding|marriage|marquee|banquet/.test(text)) return 'food_buffet';
   if (/\bfort\b|\bqila\b|\bqilla\b/.test(text)) return 'visit_fort';
-  if (/shrine|dargah|darbar|\bmazar\b|ziarat|\bastana\b|درگاہ|دربار|مزار/.test(text)) return 'visit_shrine';
-  if (/\btomb|maqbara|mausoleum|makli|chaukhandi/.test(text)) return 'visit_tomb';
-  if (/church|cathedral|chapel|parish/.test(text)) return 'visit_church';
-  if (/mandir|\btemple\b|dar-?e-?meh?er|agiary/.test(text)) return 'visit_temple';
+  // Old sites around Taxila and the Margallas: ruins and mounds, and the caves and falls of the hills.
+  if (/\bruins?\b|\bsite\b|dheri|complex of monuments|group of buildings|sirsukh|\bmohra\b|\bgiri\b/.test(text)) return 'visit_ruins';
+  // Caves here are rock shelters in the Margalla and Khanpur hills: the rocky hills photo.
+  if (/\bcaves?\b|\bghar\b/.test(text)) return 'visit_hills';
+  if (/waterfall|\bfalls\b|aabshar|abshar/.test(text)) return 'visit_waterfall';
+  // A saint's name alone ("Hazrat ...", "... Baba") means a shrine, unless it is a park or road named after them.
+  const namedAfter = /\bpark\b|\bbagh\b|garden|\broad\b|colony|\btown\b|school|chowk/.test(text);
+  if (/shrine|dargah|dargha|dagah|darbar|\bmazar\b|ziarat|\bastana\b|khanka?h|khanqa|chilla ?gah|درگاہ|دربار|مزار/.test(text) || (!namedAfter && /\bbaba\b|hazrat|bukhari/.test(text))) {
+    return 'visit_shrine';
+  }
+  if (/\btomb|maqbara|mausoleum|makli|chaukhandi|\bqabr|\bqabar/.test(text)) return 'visit_tomb';
+  if (/church|cathedral|chapel|parish|christ the king/.test(text)) return 'visit_church';
+  if (/mandir|mandar|\btemple\b|dar-?e-?meh?er|agiary/.test(text)) return 'visit_temple';
   if (/gurdwara|gurudwara/.test(text)) return 'visit_gurdwara';
   if (/masjid|mosque/.test(text)) return 'need_mosque';
-  if (kind === 'museum' || /museum|planetarium|science (centre|center)/.test(text)) return 'visit_museum';
+  if (kind === 'museum' || /museum|planetarium|science (centre|center)|archives/.test(text)) return 'visit_museum';
   if (kind === 'gallery' || /gallery|art (centre|center|council)/.test(text)) return 'visit_gallery';
   if (kind === 'beach' || /beach|sea ?view|hawkes ?bay|clifton front/.test(text)) return 'visit_beach';
   if (/\blake\b|\bdam\b|lake ?view|jheel|\bpond\b/.test(text)) return 'visit_lake';
-  // Homes and offices that are tagged as viewpoints get the city, not a hilltop view.
-  if (kind === 'viewpoint' && /\bh ?#|\bhouse\b|\bst\.? ?\d|\boffice\b|ogdc/.test(text)) return CITY(city);
+  // Homes and offices that are tagged as viewpoints: no photo rather than a hilltop view.
+  if (kind === 'viewpoint' && /\bh ?#|\bhouse\b|\bst\.? ?\d|\boffice\b|ogdc/.test(text)) return null;
   if (kind === 'viewpoint' || /view ?point|daman[- ]?e[- ]?koh|pir sohawa|shakarparian|lookout/.test(text)) return 'visit_viewpoint';
+  if (/children'?s? play ?ground|\bplay ?ground\b/.test(text)) return 'visit_playground';
+  if (/flower (show|exhibition)/.test(text)) return 'visit_garden';
   // Parks first: "Ladies Park" is a park, not a cloth market.
   const parky = kind === 'park' || kind === 'garden' || /\bpark\b|\bbagh\b|\bbaag\b|\bgardens?\b/.test(text);
   if (parky) {
@@ -190,14 +216,20 @@ function visitPhoto(text: string, kind: string, city: string): PlacePhotoKey {
   if (kind === 'marketplace' || /bazaa?r|market|markaz|sunday|itwar|jumma/.test(text)) return 'visit_bazaar';
   // Parks and grounds
   if (/cricket|stadium|football|hockey|\bground\b|sports (complex|club)|\bgolf|polo|race ?(club|course)/.test(text)) return 'visit_ground';
-  // Monuments and old buildings
-  // Famous landmarks get their own photo; any other monument or old building gets the city, never
-  // a different landmark's photo.
+  // Monuments and old buildings. Famous landmarks get their own photo; others get a photo of their
+  // kind (a roundabout monument, a society gate, an old haveli), never a different landmark's photo.
   if (/merewether|mereweather|clock ?tower/.test(text)) return 'visit_merewether';
   if (/frere hall/.test(text)) return 'visit_frere_hall';
-  // Nothing says what this is (a gate, a chowk, a monument or house we have no photo of): show the city
-  // rather than a specific landmark it isn't.
-  return CITY(city);
+  if (/aeroplane|aircraft|air ?plane|\bjet\b|submarine|helicopter|\btank\b|ٹینک|kashti/.test(text)) return 'visit_display';
+  if (/\bgates?\b|gatehouse|gate house|darwaza|entrance/.test(text)) return 'visit_gate';
+  if (/memorial (centre|center|hospital|school|trust)/.test(text)) return null;
+  if (/monument|memorial|obelisk|pillars?\b|statue|\bminar\b|yadgar|nishan-?e|teen talwar|do talwar|flag ?pole|chand (sitara|tara)|\bchowk\b|\bchok\b|chawk|chowrangi|\bsquare\b|\bmor\b/.test(text)) return 'visit_monument';
+  if (/haveli|mansion|palace|\bmahal\b|baradari|baradar|\bbuilding\b|bandstand|\bhall\b|\blodge\b|library/.test(text)) return 'visit_haveli';
+  if (/\bvillage\b|\bchak\b|\bgaon\b/.test(text)) return 'visit_village';
+  if (/\brocks?\b|\bhills?\b|\btrail\b|\btrack\b|hiking|\bpeak\b|mountain|\bridge\b/.test(text)) return 'visit_hills';
+  // Nothing says what this is (often a home or business listed as an attraction by mistake): no photo
+  // at all, rather than a photo of something it isn't.
+  return null;
 }
 
 function needPhoto(text: string, kind: string): PlacePhotoKey {
@@ -231,13 +263,24 @@ function needPhoto(text: string, kind: string): PlacePhotoKey {
   return 'need_supermarket';
 }
 
-/** The sample photo for a place without a photo of its own. */
-export function placePhotoKey(p: PhotoSubject): PlacePhotoKey {
+/** The sample photo for a place without a photo of its own, or null when nothing says what the place is. */
+export function placePhotoKey(p: PhotoSubject): PlacePhotoKey | null {
   const text = `${p.name ?? ''} ${p.brand ?? ''}`.toLowerCase();
   const kind = (p.kind ?? '').toLowerCase();
   const cuisine = (p.cuisine ?? '').toLowerCase();
   if (p.category === 'eat') return foodPhoto(text, cuisine, kind);
   if (p.category === 'stay') return stayPhoto(text, kind);
-  if (p.category === 'visit') return visitPhoto(text, kind, p.city ?? '');
+  if (p.category === 'visit') return visitPhoto(text, kind);
   return needPhoto(text, kind);
+}
+
+/**
+ * Which of `count` photos of the same type a place shows: spread across places so a list doesn't
+ * repeat one picture, and the same for a place every time (it depends only on the place).
+ */
+export function photoVariant(seed: string, count: number): number {
+  if (count <= 1) return 0;
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  return (h >>> 0) % count;
 }

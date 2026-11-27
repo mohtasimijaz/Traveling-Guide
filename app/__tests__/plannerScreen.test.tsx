@@ -134,15 +134,43 @@ describe('Plan my day form', () => {
     await fireEvent.press(screen.getByTestId('start-custom'));
     expect(screen.getByTestId('time-picker-value')).toHaveTextContent('10:00 am');
     await fireEvent.press(screen.getByTestId('time-picker-hour-up'));
+    // + and − move one minute at a time.
     for (let i = 0; i < 6; i++) await fireEvent.press(screen.getByTestId('time-picker-minute-up'));
-    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('11:30 am');
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('11:06 am');
+    await fireEvent.press(screen.getByTestId('time-picker-minute-down'));
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('11:05 am');
     await fireEvent.press(screen.getByTestId('time-picker-done'));
     expect(screen.queryByTestId('time-picker')).toBeNull();
-    expect(screen.getByTestId('start-custom')).toHaveTextContent('11:30 am');
+    expect(screen.getByTestId('start-custom')).toHaveTextContent('11:05 am');
     await fireEvent.changeText(screen.getByTestId('budget-input'), '10000');
     await fireEvent.press(screen.getByTestId('make-plan'));
     await screen.findByTestId('plan-result');
-    expect(screen.getByTestId('plan-when')).toHaveTextContent('Today · 11:30 am – 9:00 pm');
+    expect(screen.getByTestId('plan-when')).toHaveTextContent('Today · 11:05 am – 9:00 pm');
+  });
+
+  it('types an exact time with the keyboard', async () => {
+    await renderWithApp(<Planner />, TWIN);
+    await fireEvent.press(screen.getByTestId('start-custom'));
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('10:00 am');
+    await fireEvent(screen.getByTestId('time-picker-hour-value'), 'focus');
+    await fireEvent.changeText(screen.getByTestId('time-picker-hour-value'), '12');
+    await fireEvent(screen.getByTestId('time-picker-hour-value'), 'blur');
+    await fireEvent(screen.getByTestId('time-picker-minute-value'), 'focus');
+    await fireEvent.changeText(screen.getByTestId('time-picker-minute-value'), '3');
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('12:03 am');
+    await fireEvent.changeText(screen.getByTestId('time-picker-minute-value'), '34');
+    await fireEvent(screen.getByTestId('time-picker-minute-value'), 'blur');
+    expect(screen.getByTestId('time-picker-minute-value').props.value).toBe('34');
+    await fireEvent.press(screen.getByTestId('time-picker-pm'));
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('12:34 pm');
+    // Letters and out-of-range numbers are ignored.
+    await fireEvent(screen.getByTestId('time-picker-minute-value'), 'focus');
+    await fireEvent.changeText(screen.getByTestId('time-picker-minute-value'), '7a');
+    await fireEvent.changeText(screen.getByTestId('time-picker-minute-value'), '79');
+    await fireEvent(screen.getByTestId('time-picker-minute-value'), 'blur');
+    expect(screen.getByTestId('time-picker-value')).toHaveTextContent('12:07 pm');
+    await fireEvent.press(screen.getByTestId('time-picker-done'));
+    expect(screen.getByTestId('start-custom')).toHaveTextContent('12:07 pm');
   });
 
   it('finishes after midnight, clearly marked as the next day', async () => {
@@ -443,7 +471,7 @@ describe('Islamabad & Rawalpindi on other screens', () => {
     await fireEvent.press(screen.getByTestId('plan-day-card'));
     expect(router.push).toHaveBeenCalledWith('/planner');
     await fireEvent.press(screen.getByTestId('collection-twin_nature'));
-    expect(router.push).toHaveBeenCalledWith({ pathname: '/search', params: { q: 'park', category: 'visit' } });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/search', params: { q: 'park', category: 'visit', sort: 'distance' } });
   });
 
   it('shows "Rawalpindi" (not "Saddar, Karachi") for Saddar in Pindi, in Urdu too', async () => {

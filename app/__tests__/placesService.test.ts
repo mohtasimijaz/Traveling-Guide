@@ -25,6 +25,7 @@ function fakeSupabase(opts: { nearby?: any[]; nearbyError?: boolean; search?: an
 }
 
 const dbRow = (id: string, name: string) => ({ id, name, category: 'eat', kind: 'restaurant', lat: SADDAR.lat, lng: SADDAR.lng, price_band: 1, price_status: 'confirmed' });
+const dbRowVisit = (id: string, name: string) => ({ id, name, category: 'visit', kind: 'museum', lat: SADDAR.lat, lng: SADDAR.lng, price_status: 'unknown' });
 
 describe('PlacesService.nearby', () => {
   it('uses the database when connected', async () => {
@@ -128,6 +129,33 @@ describe('PlacesService.search', () => {
     const r = await svc.search('nihari', SADDAR);
     expect(r.map((p) => p.name)).toEqual(['Nihari Inn', 'Hidden Gem Nihari']);
     expect(svc.getKnown('osm:node/77')?.name).toBe('Hidden Gem Nihari');
+  });
+
+  it('a search for a kind of place ("heritage") brings every place of that kind in the city, not just nearby ones', async () => {
+    const ISB = { lat: 33.4995, lng: 73.1045 };
+    const row = (id: string, name: string, kind: string, lat: number, lng: number) => ({ id, name, category: 'visit', kind, lat, lng, price_status: 'unknown' });
+    const filters: [string, ...unknown[]][] = [];
+    const builder: any = {};
+    for (const m of ['select', 'eq', 'in', 'gte', 'lte']) builder[m] = (...a: unknown[]) => (filters.push([m, ...a]), builder);
+    builder.limit = async () => ({
+      data: [
+        row('osm:way/1', 'Faisal Masjid', 'attraction', 33.7295, 73.0372),
+        row('osm:way/2', 'Rawat Fort', 'attraction', 33.4963, 73.1945),
+        row('osm:way/3', 'Far Away Fort', 'historic', 33.95, 73.6), // inside the box, beyond 50 km
+      ],
+      error: null,
+    });
+    const sb = { rpc: jest.fn(async () => ({ data: [], error: null })), from: jest.fn(() => builder) } as any;
+    const svc = new PlacesService({ fetchJson: jest.fn(async () => ({ features: [] })) as any, getSupabase: () => sb, overpassEndpoints: [], photonUrl: 'p' });
+    const names = (await svc.search('heritage', ISB)).map((p) => p.name);
+    expect(names).toEqual(['Rawat Fort', 'Faisal Masjid']); // nearest first, both well beyond 3 km
+    expect(filters).toEqual(expect.arrayContaining([['eq', 'category', 'visit'], ['in', 'kind', ['historic', 'attraction', 'museum']], ['eq', 'is_hidden', false]]));
+  });
+
+  it('a kind search still works when that database query fails', async () => {
+    const sb = { rpc: jest.fn(async () => ({ data: [dbRowVisit('db9', 'Lok Virsa Heritage Museum')], error: null })), from: jest.fn(() => { throw new Error('down'); }) } as any;
+    const svc = new PlacesService({ fetchJson: jest.fn(async () => ({ features: [] })) as any, getSupabase: () => sb, overpassEndpoints: [], photonUrl: 'p' });
+    expect((await svc.search('heritage', SADDAR)).map((p) => p.name)).toEqual(['Lok Virsa Heritage Museum']);
   });
 
   it('still returns local matches when every remote source fails', async () => {

@@ -1,4 +1,4 @@
-import { endsNextDay, fitEnd, fromIsoDay, initialStart, isoDay, nowMinutes, planDate, relativeDay, resolveEnd, setHalf, shortDate, stepTime } from '@/lib/planTime';
+import { endsNextDay, fitEnd, fromIsoDay, initialStart, isoDay, nowMinutes, planDate, relativeDay, resolveEnd, setHalf, setHour12, setMinute, shortDate, stepTime } from '@/lib/planTime';
 
 const at = (h: number, m: number, s = 0) => new Date(2026, 10, 24, h, m, s);
 const PRESETS = [15, 18, 20, 21, 22, 23].map((h) => h * 60);
@@ -46,14 +46,26 @@ describe('plan times', () => {
     expect(shortDate(new Date(2026, 11, 1))).toBe('Tue 1 Dec');
   });
 
-  it('the picker steps hours and 5-minute steps around the clock, and switches am/pm', () => {
+  it('the picker steps hours and single minutes around the clock, and switches am/pm', () => {
     expect(stepTime(23 * 60 + 30, 'hour', 1)).toBe(30);
     expect(stepTime(30, 'hour', -1)).toBe(23 * 60 + 30);
-    expect(stepTime(10 * 60 + 55, 'minute', 1)).toBe(10 * 60);
-    expect(stepTime(10 * 60, 'minute', -1)).toBe(10 * 60 + 55);
-    expect(stepTime(10 * 60 + 42, 'minute', 1)).toBe(10 * 60 + 45); // an odd minute snaps to the 5-minute grid
+    expect(stepTime(10 * 60 + 33, 'minute', 1)).toBe(10 * 60 + 34);
+    expect(stepTime(10 * 60 + 27, 'minute', -1)).toBe(10 * 60 + 26);
+    expect(stepTime(10 * 60 + 59, 'minute', 1)).toBe(10 * 60);
+    expect(stepTime(10 * 60, 'minute', -1)).toBe(10 * 60 + 59);
+    expect(stepTime(10 * 60 + 42, 'minute', 1, 5)).toBe(10 * 60 + 45); // 5-minute steps still work where wanted
     expect(setHalf(9 * 60, 'pm')).toBe(21 * 60);
     expect(setHalf(21 * 60, 'am')).toBe(9 * 60);
     expect(setHalf(21 * 60, 'pm')).toBe(21 * 60);
+  });
+
+  it('typed hours and minutes set the time, keeping am/pm', () => {
+    expect(setHour12(10 * 60 + 15, 12)).toBe(15); // 12:15 am
+    expect(setHour12(14 * 60 + 15, 12)).toBe(12 * 60 + 15); // 12:15 pm
+    expect(setHour12(14 * 60 + 15, 1)).toBe(13 * 60 + 15); // 1:15 pm
+    expect(setHour12(9 * 60, 99)).toBe(0); // out of range is held to 12 (12:00 am here)
+    expect(setMinute(12 * 60 + 15, 34)).toBe(12 * 60 + 34);
+    expect(setMinute(12 * 60 + 15, 0)).toBe(12 * 60);
+    expect(setMinute(12 * 60 + 15, 75)).toBe(12 * 60 + 59);
   });
 });

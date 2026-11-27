@@ -4,7 +4,7 @@ import { Linking } from 'react-native';
 import Credits from '@/app/credits';
 import { Illustration } from '@/components/Illustration';
 import { PHOTO_KEYS, placePhotoKey, type PhotoSubject } from '@/lib/photoMatch';
-import { collectionPhotoKey, PHOTO_CREDITS, PHOTOS } from '@/lib/photos';
+import { collectionPhotoKey, PHOTO_ALIASES, PHOTO_CREDITS, PHOTO_VARIANTS, PHOTOS, placePhotoFile } from '@/lib/photos';
 import { BUILT_IN_CATALOG, NEARBY_COLLECTIONS } from '@/lib/regions';
 import { renderWithApp } from '../test-utils/helpers';
 
@@ -24,12 +24,14 @@ const DIR = join(__dirname, '..', 'assets', 'photos');
 describe('photos used instead of drawings', () => {
   it('every photo file exists, is small enough for slow connections, and nothing unused is shipped', () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith('.webp'));
-    expect(files.sort()).toEqual(Object.keys(PHOTOS).map((k) => `${k}.webp`).sort());
+    // Aliases reuse a photo the app already ships, so they have no file of their own.
+    const shipped = Object.keys(PHOTOS).filter((k) => !(k in PHOTO_ALIASES));
+    expect(files.sort()).toEqual(shipped.map((k) => `${k}.webp`).sort());
     for (const f of files) {
       expect(statSync(join(DIR, f)).size).toBeLessThan(250 * 1024);
     }
     const total = files.reduce((a, f) => a + statSync(join(DIR, f)).size, 0);
-    expect(total).toBeLessThan(7 * 1024 * 1024);
+    expect(total).toBeLessThan(10 * 1024 * 1024);
   });
 
   it('every photo is credited with an author, an open licence and its source, as the licences require', () => {
@@ -99,9 +101,27 @@ describe('photos used instead of drawings', () => {
     [visit('Parsi Colony Park', 'park', 'karachi'), 'visit_park'],
     [visit('Heerjibhoy J. Behrana Parsi Fire Temple', 'attraction', 'karachi'), 'visit_temple'],
     [visit('Jaulian', 'historic'), 'visit_stupa'],
-    // A monument we have no photo of shows its city, never another landmark.
-    [visit('Some Old Gate', 'monument', 'rawalpindi'), 'visit_city_twin'],
-    [visit('Teen Talwar', 'monument', 'karachi'), 'visit_city_karachi'],
+    // Monuments, gates and old buildings get a photo of their kind, never another landmark's.
+    [visit('Some Old Gate', 'monument', 'rawalpindi'), 'visit_gate'],
+    [visit('Teen Talwar', 'historic', 'karachi'), 'visit_monument'],
+    [visit('Tank Chok', 'historic'), 'visit_display'],
+    [visit('Aabpara Chowk', 'historic'), 'visit_monument'],
+    [visit('DHA V Gate 1', 'historic'), 'visit_gate'],
+    [visit('Sujan Singh Haveli', 'historic'), 'visit_haveli'],
+    [visit('Giri Complex of Monuments', 'attraction'), 'visit_ruins'],
+    [visit('Khanpur Cave', 'attraction'), 'visit_hills'],
+    [visit('Bruti waterfalls & ponds (do not litter!)', 'attraction'), 'visit_waterfall'],
+    [visit('Saidpur Village', 'historic'), 'visit_village'],
+    [visit('Hazrat Hafiz Noor Mohammad', 'historic'), 'visit_shrine'],
+    [visit('Bukhari Park', 'park'), 'visit_park'],
+    [visit('Taxila Museum', 'museum'), 'visit_museum'],
+    [visit('Descom Wedding Hall', 'attraction'), 'food_buffet'],
+    [visit('Port Grand', 'attraction', 'karachi'), 'food_street'],
+    [eat('Burns Road Food Street'), 'food_street'],
+    // Homes and businesses listed as attractions by mistake: no photo rather than a wrong one.
+    [visit('DHA IV: Riverside View South Block', 'attraction'), null],
+    [visit('Kamran Home', 'attraction'), null],
+    [visit('Faizan Enterprises', 'historic', 'karachi'), null],
     [need('ADIALA JAIL', 'police'), 'need_prison'],
     [need('Jail Chowrangi Police Station', 'police'), 'need_police'],
     [{ category: 'visit', name: 'Jail Chowrangi Street Market For Traveling Bags', kind: 'marketplace', city: 'karachi' }, 'visit_bazaar'],
@@ -117,8 +137,20 @@ describe('photos used instead of drawings', () => {
     [need('Al-Shifa Eye Hospital', 'hospital'), 'need_eye'],
     [need('Attock Petroleum', 'fuel'), 'need_fuel'],
     [need('Super CNG Station', 'fuel'), 'need_cng'],
-  ] as [PhotoSubject, string][])('%j shows %s', (place, expected) => {
+  ] as [PhotoSubject, string | null][])('%j shows %s', (place, expected) => {
     expect(placePhotoKey(place)).toBe(expected);
+  });
+
+  it('big groups have several photos, spread across places, and each place always gets the same one', () => {
+    expect(PHOTO_VARIANTS.need_mosque).toBeGreaterThanOrEqual(3);
+    for (const [key, n] of Object.entries(PHOTO_VARIANTS)) {
+      for (let v = 2; v <= (n ?? 1); v++) expect(PHOTOS[`${key}_${v}` as keyof typeof PHOTOS]).toBeTruthy();
+    }
+    const mosques = Array.from({ length: 60 }, (_, i) => ({ id: `osm:node/${1000 + i}`, category: 'need' as const, kind: 'place_of_worship', name: 'Jamia Masjid' }));
+    const files = mosques.map((m) => placePhotoFile(m)?.file);
+    expect(new Set(files).size).toBe(PHOTO_VARIANTS.need_mosque);
+    expect(placePhotoFile(mosques[7])?.file).toBe(files[7]);
+    expect(placePhotoFile({ category: 'visit', kind: 'attraction', name: 'Kamran Home' })).toBeNull();
   });
 
   it('every collection has its own photo, and collections of cities added later get a fitting one', () => {
@@ -140,6 +172,12 @@ describe('sample photos are clearly labelled', () => {
     expect(screen.getByTestId('sample-photo-food_donuts')).toBeTruthy();
     expect(screen.getByText('Sample photo')).toBeTruthy();
     expect(screen.getByLabelText('Sample photo, not of this place')).toBeTruthy();
+  });
+
+  it('a place that says nothing about itself shows its category icon, not a photo of something else', async () => {
+    await renderWithApp(<Illustration place={{ category: 'visit', kind: 'attraction', name: 'DHA IV: Riverside View South Block' }} width={300} height={200} />);
+    expect(screen.getByTestId('no-photo', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByText('Sample photo')).toBeNull();
   });
 
   it('small list thumbnails keep the label for screen readers', async () => {

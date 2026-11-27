@@ -1,4 +1,5 @@
 import { haversineM } from './geo';
+import { HIDDEN_FROM_HERITAGE } from './heritageHidden';
 import { hoursStatus } from './openingHours';
 import { hasPrices } from './price';
 import { matchScore, normalize, queryIntent } from './search';
@@ -26,10 +27,14 @@ export function withinBudget(place: Place, filters: PlaceFilters): boolean {
 export function applyFilters(places: Place[], filters: PlaceFilters, origin: LatLng, now: Date = new Date()): RankedPlace[] {
   const query = filters.query?.trim() ?? '';
   const intent = query ? queryIntent(query) : undefined;
+  // "Landmarks and heritage" (or a search for heritage/landmarks) leaves out homes and businesses that
+  // the map wrongly lists as historic; they still show in the general Visit list.
+  const heritage = !!intent?.kinds?.includes('historic');
   const area = normalize(filters.area);
   const out: RankedPlace[] = [];
   for (const place of places) {
     if (filters.category && place.category !== filters.category) continue;
+    if (heritage && HIDDEN_FROM_HERITAGE.has(place.id)) continue;
     const distanceM = haversineM(origin, place);
     if (filters.radiusM && distanceM > filters.radiusM) continue;
     if (!withinBudget(place, filters)) continue;
